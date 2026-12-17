@@ -81,3 +81,4 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 012 Fix-and-prove step (Fixer + Judge v2). Tirion's session ended on a permission request before its own real run; Claude Code ran the tests and the real fix command | `docs/build-log/012-fixer-judge-v2.prompt.md` | Tirion |
 | 012b Seed conflict between sessions fixed; replay-only command | `docs/build-log/012b-replay-only.prompt.md` | Tirion |
 | 013 Hardening: per-case reseed, resume, signals and port cleanup, DB timeouts, keep-awake, multi-pass; fallback-aware rules; neutral fake replies | `docs/build-log/013-hardening.prompt.md` | Tirion |
+| 014, 014b `replay --from` for newer evidence; macOS realpath test fix | `docs/build-log/014-replay-from.prompt.md`, `014b-test-realpath.prompt.md` | Tirion |

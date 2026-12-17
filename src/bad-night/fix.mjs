@@ -42,13 +42,13 @@ function writeReport(ctx, record) {
   writeFileSync(ctx.path('FIX-REPORT.md'), lines.join('\n'));
 }
 
-export async function replayCommand(folder) {
+export async function replayCommand(folder, from) {
   const config = loadConfig();
   const dir = resolve(folder), fixRun = relative(CREW_ROOT, dir);
   if (!/^runs\/fix-[\w-]+$/.test(fixRun)) throw Error('Expected a fix run folder');
   const saved = readJson(join(dir, 'proof.json'));
   if (saved.commit !== config.target.commit || !isDeepStrictEqual(readJson(join(dir, 'state.json')).target, config.target)) throw Error('Target mismatch');
-  const { evidence, caseDef, path } = loadConfirmedCase(saved.id, resolve(CREW_ROOT, saved.from), config);
+  const { evidence, caseDef, path } = loadConfirmedCase(saved.id, from ?? resolve(CREW_ROOT, saved.from), config);
   const ctx = new Run(`replay-${randomUUID()}`, config);
   console.log(`Run: ${ctx.id}`);
   const proof = Object.fromEntries(['a', 'b', 'c'].map(k => [k, saved.proof?.[k] ?? { pass: false, reason: 'Missing from source fix run' }]));
