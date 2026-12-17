@@ -1,0 +1,11 @@
+You are working in the night-shift-crew repository. Three fixes to the resilience case runner and the evidence rules, found in the first real case run (runs/cases-eb79586f-99c1-4754-8214-733a20dd9c51, which must stay unedited). Do NOT rerun any cases in this brief; only change code and tests.
+
+1. R4 and R7 misjudge recovery. The recovery run reuses the database left by the faulted run, so an app that correctly does not repeat work it already finished (for example, it skips a message it already sent and recorded) gets flagged as "missing a baseline write". Change both rules so recovery is judged against what is still owed:
+   - work the healthy run did that the faulted run did not complete should be done in recovery (or the response should admit it is pending);
+   - work the faulted run already completed must not be required again.
+   - Use the fake services' received-call records to tell which outside sends completed, per channel and host.
+   R7 then fires only when something still owed is not done after the service is back. Keep every rule general (no app, route, table or host names). Add sample-app tests: one handler that correctly dedups (no finding), and one that marks a failed send as done and never retries it (R7 fires, with the evidence quoted).
+2. A fault applied to a call that never finishes (timeout) currently leaves the observation's appliedFaults empty, because the edge log only writes a line when a call finishes. Record a "started" line with the rule id when a fault is applied, and the "finished" line as now. appliedFaults must list timeouts. Add a test.
+3. Add a small report helper, src/bad-night/case-evidence.mjs, that for a case result lists, per phase (healthy, faulted, recovery), each outside host called, each fake-service call (host, method, path, body hash) and each edge call (fault applied or not). The case report then answers questions like "was the failed send retried in recovery?" from records, not guesses. Include its output in each case report.
+
+Write a dated note at the top of docs/cases.md: "17 Dec 2026: R4 and R7 changed to judge recovery against work still owed, after run eb79586f showed them flagging correct deduplication. That run is kept unedited." Run `node --test test/`. Do not touch README.md or runs/.
