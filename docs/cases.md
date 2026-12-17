@@ -1,3 +1,16 @@
+## 17 Dec 2026: email was never delivered in runs before commit 542eab9 (our harness's fault)
+
+Until brief 021 (commit 542eab9, about 23:26), **our harness**, not the app, prevented every email from arriving. The app's mail client looks up the SMTP host in DNS before connecting, and our preload only redirected the connection. Each send failed with `getaddrinfo ENOTFOUND smtp.night-shift.test`, and the fake SMTP listener received nothing.
+
+Affected: every run in `runs/` created before 542eab9. That covers the cases-*, fix-*, replay-* and rejudge-* runs from 17 Dec up to and including `rejudge-f2f0cf7e` and `fix-17876fe8`.
+
+Published claims this touches:
+- "the due reminder reached no fake channel in the faulted or recovery run" (scheduled-notifications-timeout, runs d0a207e3 and 1a6aca7c): email could not have arrived in any phase, so for email this was the harness. Telegram, Viber and WhatsApp were still not delivered, and that part stands.
+- `fix-17876fe8` answering 503 in its healthy run: caused by the harness, not the fix (see `rejudge-04f90e95`).
+- Confirm-route findings (R2, R3, R5) involve Telegram, Viber and WhatsApp, not email, so they are not affected. The original route ignored the email failure anyway.
+
+The runs are kept as they were; this note is the correction.
+
 # Local resilience cases
 
 17 Dec 2026: In addition to a pending or failed database row, R6 accepts a 4xx or 5xx response that names the failed deliveries or gives a positive failed-delivery count. A bare error status, generic failure message, or any 2xx response does not acknowledge a partial failure. Recording successful deliveries is valid; recording an undelivered send as complete or claiming full success with a missing delivery is not. Judge part e compares healthy outside calls and receipts per recipient, including repeated calls to loopback services. It ignores timing and order. DNS lookups stay in the evidence but do not count. Only the backend host and port configured by the harness are excluded; differences there are reported in the proof and fix report without changing the verdict. Earlier verdicts are unchanged.
