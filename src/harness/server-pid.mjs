@@ -5,7 +5,12 @@ import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writ
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const fileFor = runDir => join(runDir, 'private', 'server.pid');
+export function instanceSuffix(instance) {
+  if (instance === undefined) return '';
+  if (!['original', 'patched'].includes(instance)) throw Error('Invalid harness instance');
+  return `-${instance}`;
+}
+const fileFor = (runDir, instance) => join(runDir, 'private', `server${instanceSuffix(instance)}.pid`);
 const validPid = n => Number.isSafeInteger(n) && n > 1;
 function exists(pid) {
   try { process.kill(pid, 0); return true; }
@@ -29,8 +34,8 @@ function identifiesGroup({ pid, marker }) {
   }
 }
 
-export function trackServer(runDir, pid, marker) {
-  const path = fileFor(runDir), temp = `${path}.${marker}.tmp`;
+export function trackServer(runDir, pid, marker, instance) {
+  const path = fileFor(runDir, instance), temp = `${path}.${marker}.tmp`;
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const text = JSON.stringify({ owner: process.pid, pid, marker });
   writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
@@ -38,8 +43,8 @@ export function trackServer(runDir, pid, marker) {
   return () => { if (readFileSync(path, 'utf8') === text) rmSync(path); };
 }
 
-export async function cleanupStaleServer(runDir, { alive = exists, matches = identifiesGroup, kill = process.kill.bind(process), wait = delay } = {}) {
-  const path = fileFor(runDir);
+export async function cleanupStaleServer(runDir, { instance, alive = exists, matches = identifiesGroup, kill = process.kill.bind(process), wait = delay } = {}) {
+  const path = fileFor(runDir, instance);
   const privateDir = lstatSync(dirname(path), { throwIfNoEntry: false });
   if (!privateDir) return;
   if (!privateDir.isDirectory()) throw Error('Invalid run private directory');
@@ -73,16 +78,19 @@ export async function cleanupStaleServers(runDir, options) {
   for (const entry of readdirSync(parent, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const other = join(parent, entry.name);
-    if (resolve(other) !== resolve(runDir) || options?.nonSalon) {
-      // An interrupted salon owns the live DB until that same run parks it.
-      // Even after its server has died, another run must not seed over it.
-      let state;
-      try { state = JSON.parse(readFileSync(join(other, 'private/salon/state.json'), 'utf8')); }
-      catch (err) { if (err.code !== 'ENOENT') throw Error('Unreadable salon recovery state'); }
-      if (state !== undefined && !['parked', 'idle'].includes(state?.phase)) throw Error('Resume the interrupted salon before opening another harness');
+    // Single and paired-original share a port and database; the patched
+    // side must not inspect/signal its active peer in this same run.
+    for (const instance of options?.instance === 'patched' ? ['patched'] : [undefined, 'original']) {
+      if (resolve(other) !== resolve(runDir) || options?.nonSalon || instance !== options?.instance) {
+        let state;
+        try { state = JSON.parse(readFileSync(join(other, 'private', `salon${instanceSuffix(instance)}`, 'state.json'), 'utf8')); }
+        catch (err) { if (err.code !== 'ENOENT') throw Error('Unreadable salon recovery state'); }
+        if (state !== undefined && !['parked', 'idle'].includes(state?.phase)) throw Error('Resume the interrupted salon before opening another harness');
+      }
+      await cleanupStaleServer(other, { ...options, instance });
     }
-    await cleanupStaleServer(other, options);
   }
+  if (options?.instance === 'patched') return;
   const dir = dirname(fileFor(runDir));
   const stat = lstatSync(dir, { throwIfNoEntry: false });
   if (!stat) return;

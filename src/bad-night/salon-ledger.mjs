@@ -59,6 +59,16 @@ export function buildLedger({ startedAt, fixture, db, receipts = [], previous = 
   return [...result.values()];
 }
 
+export function renderPairReport({sides, patchPath, patchStatus, shortened, startedAt, endedAt}) {
+  const [original,patched] = sides.map(({ledger}) => new Map(ledger.map(row => [key(row),row])));
+  const lines = [`# Salon comparison: ${patchPath} — ${patchStatus}${shortened ? ' — '+SHORTENED_LABEL : ''}`, '',
+    `Started: ${iso(startedAt)}  `, `Observed through: ${iso(endedAt)}`, '',
+    '| Recipient / notification / channel | Original: receipts (first UTC) | Patched: receipts (first UTC) |', '| --- | --- | --- |'];
+  const cell = row => row ? `${row.deliveryCount} (${row.deliveredAt ?? 'still owed'})` : 'not observed as owed';
+  for (const id of new Set([...original.keys(),...patched.keys()])) lines.push(`| ${id} | ${cell(original.get(id))} | ${cell(patched.get(id))} |`);
+  return lines.join('\n') + '\n';
+}
+
 function receiptsBetween(ledger, from, until, endedAt) {
   const items = [];
   for (const row of ledger) {

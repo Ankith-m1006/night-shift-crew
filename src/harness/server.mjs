@@ -42,7 +42,7 @@ function lockedCommand(root, temp, argv) {
   return applySandboxShellConfinement({ ...confinement, profile }, argv[0], argv.slice(1));
 }
 
-export async function startServer({ workspace, command, env, healthUrl, planPath, callLog, runDir, signal, timeoutMs = 90_000 }) {
+export async function startServer({ workspace, command, env, healthUrl, planPath, callLog, runDir, instance, signal, timeoutMs = 90_000 }) {
   signal?.throwIfAborted();
   const root = realpathSync(workspace), health = localUrl(healthUrl);
   if (!Array.isArray(command) || !isAbsolute(command[0]) || command[0] === '/usr/bin/sandbox-exec')
@@ -104,7 +104,7 @@ export async function startServer({ workspace, command, env, healthUrl, planPath
     readFileSync(path).subarray(since[stream] ?? 0).toString().split('\n').filter(Boolean).map(line => ({ stream, line })));
   const deadline = Date.now() + timeoutMs;
   try {
-    if (runDir && child.pid) forget = trackServer(runDir, child.pid, marker);
+    if (runDir && child.pid) forget = trackServer(runDir, child.pid, marker, instance);
     child.stdin.end('ready\n');
     while (Date.now() < deadline) {
       signal?.throwIfAborted();
@@ -115,7 +115,7 @@ export async function startServer({ workspace, command, env, healthUrl, planPath
         await res.body?.cancel();
         if (res.ok && alive() && !signal?.aborted) {
           signal?.addEventListener('abort', onAbort, { once: true });
-          return { stop, alive, mark, logLines, logs };
+          return { stop, alive, mark, logLines, logs, pid: child.pid };
         }
       } catch { /* not listening yet */ }
       await delay(150, undefined, { signal });

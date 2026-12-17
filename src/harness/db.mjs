@@ -127,4 +127,20 @@ export async function readTables(options) {
   return tables;
 }
 
+// One scalar only: no row data, credentials or Docker diagnostics in telemetry.
+export async function databaseSizeBytes(options) {
+  const { child, done } = await exec({ ...options, timeoutMs: 2000 }, 'psql',
+    ['-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-c', 'SELECT pg_database_size(current_database())'], ['ignore', 'pipe', 'ignore']);
+  let output = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', chunk => {
+    if (output.length + chunk.length <= 64) output += chunk;
+    else { output = 'invalid'; child.kill('SIGKILL'); }
+  });
+  await done;
+  const bytes = Number(output.trim());
+  if (!/^\d+$/.test(output.trim()) || !Number.isSafeInteger(bytes)) throw Error('Invalid database size');
+  return bytes;
+}
+
 export async function snapshotTables(options) { return snapshot(await readTables(options)); }

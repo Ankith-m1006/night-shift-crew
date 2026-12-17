@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -106,6 +107,46 @@ test('CLI persists and reuses the short-test interval and patch without a live r
     assert.match(readFileSync(join(dir,'SALON-REPORT.md'),'utf8'),/SHORTENED TICKS/);
   }
   assert.equal(command(['--tick-seconds=3']).status,1);
+  const pair = extra => spawnSync(process.execPath,['bin/bad-night.mjs','salon','--scenario=scenarios/pronto/salon-night.json','pair-night',...extra],{cwd:root,encoding:'utf8'});
+  assert.equal(pair(['--pair','--patch=fix.patch']).status,1);
+  for (const flags of [['--pair','--patch=fix.patch','--patch-status=NOT PROVEN','--tick-seconds=2'],[]]) {
+    assert.match(pair(flags).stderr,/Salon stopped/);
+    const title = readFileSync(join(root,'runs/pair-night/SALON-REPORT.md'),'utf8').split('\n')[0];
+    assert.match(title,/fix\.patch.*NOT PROVEN.*SHORTENED TICKS/);
+  }
+  assert.doesNotMatch(pair(['--patch-status=changed']).stderr,/Salon stopped/);
+});
+
+test('pair dispatches shared slots and plans, retaining separate receipts and resource samples', async t => {
+  const s = suite(t), {salon} = s.run.state, at = Date.parse(s.run.state.startedAt);
+  Object.assign(salon, {pair:true,patchPath:'fix.patch',patchStatus:'NOT PROVEN',patchHash:'fixture'});
+  const id = n => `97437524-98ac-4bf3-b842-${String(n).padStart(12,'0')}`;
+  const appointment = {id:id(41),client_id:id(31),business_id:id(2),status:'confirmed',starts_at:new Date(at+25*3600000).toISOString()};
+  const calls = {original:[],patched:[]}, ready = new Set();
+  await s.execute({openHarness:({instance,patchFile}) => {
+    assert.equal(patchFile,instance === 'patched' ? s.run.path('private','salon.patch') : undefined);
+    let plan;
+    const receipts = [];
+    return {...s.h,ready:()=>ready.add(instance),setPlan:p=>{plan=p?.id;},run:f=>{
+      assert.equal(ready.size,2);
+      calls[instance].push(plan);
+      if (instance === 'patched' && !receipts.length) receipts.push({fixtureRecipient:createHash('sha256').update('fixture-recipient:2').digest('hex'),
+        originalHost:'api.telegram.org',method:'POST',timestamp:s.run.state.startedAt});
+      return s.h.run(f);
+    }, salonEvidence:()=>({db:{'public.appointments':new Map([[appointment.id,appointment]])},edge:[],receipts}),resources:()=>({rssBytes:instance === 'original' ? 3 : 4})};
+  }});
+  assert.deepEqual(calls.original,calls.patched);
+  assert.equal(calls.original.length,26);
+  for (const [side,count] of [['original',0],['patched',1]]) {
+    const ledger = readJson(s.run.path(`ledger-${side}.json`));
+    assert.equal(ledger.find(row=>row.channel==='telegram').deliveryCount,count);
+  }
+  const samples = s.run.log.entries().filter(e=>e.event==='tick.resources');
+  assert.deepEqual(samples.map(e=>e.data.index),Array.from({length:26},(_,i)=>i));
+  assert.deepEqual(samples[0].data,{index:0,original:{rssBytes:3},patched:{rssBytes:4}});
+  const report = readFileSync(s.run.path('SALON-REPORT.md'),'utf8');
+  assert.match(report,/^# [^\n]*fix\.patch[^\n]*NOT PROVEN[^\n]*SHORTENED TICKS/);
+  assert.match(report,/client-1\/reminder_24h\/telegram \| 0 \(still owed\) \| 1 \(/);
 });
 
 test('a suspended process skips slots rather than firing a catch-up burst', async t => {

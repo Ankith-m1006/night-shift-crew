@@ -46,6 +46,6 @@ if (process.argv.length === 3 && process.argv[2] === 'stop') {
     process.exitCode = 1;
   }
 } else {
-  console.error('usage: bad-night stop | salon --scenario=<file> [--patch=<fix.patch>] [--tick-seconds=N] [run-id] | record --out=flows/<target>/<name>.json | cases [run-id] --dir=cases/pronto [--only=<id>] [--patch=<fix.patch>] [--max-minutes=<n>] | fix --case=<id> --from=<case-evidence.json> [--base-patch=<fix.patch>] | replay --fix-run=<runs/fix-id> [--from=<case-evidence.json>] | rejudge --fix-run=<runs/fix-id> [--from=<case-evidence.json>]');
+  console.error('usage: bad-night stop | salon --scenario=<file> [--pair --patch-status="<text>"] [--patch=<fix.patch>] [--tick-seconds=N] [run-id] | record --out=flows/<target>/<name>.json | cases [run-id] --dir=cases/pronto [--only=<id>] [--patch=<fix.patch>] [--max-minutes=<n>] | fix --case=<id> --from=<case-evidence.json> [--base-patch=<fix.patch>] | replay --fix-run=<runs/fix-id> [--from=<case-evidence.json>] | rejudge --fix-run=<runs/fix-id> [--from=<case-evidence.json>]');
   process.exitCode = 2;
 }

@@ -95,6 +95,7 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 012 Fix-and-prove step (Fixer + Judge v2). Tirion's session ended on a permission request before its own real run; Claude Code ran the tests and the real fix command | `docs/build-log/012-fixer-judge-v2.prompt.md` | Tirion |
 | 012b Seed conflict between sessions fixed; replay-only command | `docs/build-log/012b-replay-only.prompt.md` | Tirion |
 | 013 Hardening: per-case reseed, resume, signals and port cleanup, DB timeouts, keep-awake, multi-pass; fallback-aware rules; neutral fake replies | `docs/build-log/013-hardening.prompt.md` | Tirion |
+| 027 Second isolated instance: the same night on the original and a patched app side by side, two ledgers, one combined report naming the patch and its proof status; resource use logged per tick | `docs/build-log/027-second-instance.prompt.md` | Tirion |
 | 026 SonarQube sort fix; salon night with 15 clients (2+ due in every outage, 5 in healthy hours); a labelled 45-minute rehearsal scenario | `docs/build-log/026-sonar-and-richer-scenario.prompt.md` | Tirion |
 | 025 Salon night: real 15-minute ticks, predefined outage schedule, owed/delivered ledger, resumable with missed ticks logged | `docs/build-log/025-salon-night.prompt.md` | Tirion |
 | 024 Responses kept in evidence; fake SMTP routing kept across plan reloads (a harness bug behind an ECONNREFUSED); slow case | `docs/build-log/024-response-body-and-smtp.prompt.md` | Tirion |

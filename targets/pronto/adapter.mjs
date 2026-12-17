@@ -1,6 +1,8 @@
-import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { accessSync, constants } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createHash, randomBytes } from 'node:crypto';
+import { accessSync, constants, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { CREW_ROOT } from '../../src/run.mjs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -29,6 +31,40 @@ export function supabaseDir() {
   const path = process.env.NIGHT_SHIFT_SUPABASE_DIR ?? join(homedir(), 'night-shift-smoke/pronto');
   return resolve(path.startsWith('~/') ? join(homedir(), path.slice(2)) : path);
 }
+// A stable project ID lets a killed runner reconnect to its own live DB.
+export function instanceBackend(instance, runDir) {
+  if (instance === undefined || instance === 'original') return { dir: supabaseDir(), appPort: port, apiPort: '54321', dbPort: '54322' };
+  if (instance !== 'patched') throw Error('Invalid Pronto instance');
+  const project = `night-shift-${createHash('sha256').update(resolve(runDir)).digest('hex').slice(0, 16)}`;
+  return { project, dir: join(CREW_ROOT, '.cache', project), appPort: 3131, apiPort: '55321', dbPort: '55322' };
+}
+export function projectConfig({ project, appPort, apiPort, dbPort }) {
+  return { project_id: project, api: { port: Number(apiPort) },
+    db: { port: Number(dbPort), major_version: 17, shadow_port: 55320, pooler: { enabled: false, port: 55329 },
+      migrations: { enabled: false }, seed: { enabled: false } },
+    auth: { site_url: `http://127.0.0.1:${appPort}` },
+    local_smtp: { enabled: true, port: 55324, smtp_port: 55325, pop3_port: 55326 },
+    studio: { enabled: false, port: 55323 }, realtime: { enabled: false },
+    analytics: { enabled: false, port: 55327 }, edge_runtime: { enabled: false, inspector_port: 8183 } };
+}
+const cliEnv = () => ({ HOME: homedir(), PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' });
+const execAsync = promisify(execFile);
+export async function startPatchedBackend(backend, registerClose, { bin = executable('supabase'), signal } = {}) {
+  if (!backend.project || !isAbsolute(bin)) throw Error('Expected a dedicated patched project and absolute CLI');
+  signal?.throwIfAborted();
+  const folder = join(backend.dir, 'supabase'), configPath = join(folder, 'config.jsonc');
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  writeFileSync(`${configPath}.tmp`, JSON.stringify(projectConfig(backend)), { mode: 0o600 });
+  renameSync(`${configPath}.tmp`, configPath);
+  async function manage(action, timeout, startSignal) {
+    try { await execAsync(bin, [action], { cwd: backend.dir, env: cliEnv(), timeout, signal: startSignal, killSignal: 'SIGKILL', maxBuffer: 8 << 20 }); }
+    catch { throw Error(`Supabase ${action} failed; service output withheld`); }
+  }
+  // Register before start: a failed health check may have created containers.
+  // Default stop retains local data, including an interrupted parking operation.
+  registerClose(() => manage('stop', 180_000));
+  await manage('start', 300_000, signal);
+}
 function executable(name) {
   for (const dir of ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']) {
     const file = join(dir, name);
@@ -40,7 +76,7 @@ function cli(command, args, cwd) {
   if (!isAbsolute(command)) throw Error('An absolute command path is required');
   try {
     return execFileSync(command, args, { cwd, timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
-      env: { HOME: homedir(), PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' } });
+      env: cliEnv() });
   } catch { throw Error(`${args[0]} failed; service output withheld`); }
 }
 function requireLocal(value, protocols, portNumber) {
@@ -50,35 +86,36 @@ function requireLocal(value, protocols, portNumber) {
     throw Error('Expected the dedicated local Supabase endpoint');
   }
 }
-export function backendEnv(statusEnv) {
+export function backendEnv(statusEnv, backend = instanceBackend()) {
   if (!statusEnv) {
-    const text = cli(executable('supabase'), ['status', '-o', 'env'], supabaseDir());
+    const text = cli(executable('supabase'), ['status', '-o', 'env'], backend.dir);
     statusEnv = Object.fromEntries([...text.matchAll(/^([A-Z_]+)="([^"\r\n]*)"\s*$/gm)].map(([, k, v]) => [k, v]));
   }
   const { API_URL, DB_URL, ANON_KEY, SERVICE_ROLE_KEY } = statusEnv;
-  requireLocal(API_URL, ['http:'], '54321');
-  requireLocal(DB_URL, ['postgres:', 'postgresql:'], '54322');
+  requireLocal(API_URL, ['http:'], backend.apiPort);
+  requireLocal(DB_URL, ['postgres:', 'postgresql:'], backend.dbPort);
   if (!ANON_KEY || !SERVICE_ROLE_KEY) throw Error('Missing local Supabase keys');
   return { NEXT_PUBLIC_SUPABASE_URL: API_URL, DATABASE_URL: DB_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY: ANON_KEY, SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY };
 }
-export function containerName(dockerPath = executable('docker')) {
+export function containerName(dockerPath = executable('docker'), backend = instanceBackend()) {
   const rows = cli(dockerPath, ['ps', '--filter', 'name=supabase_db_', '--format', '{{.Names}}\t{{.Ports}}']).trim().split('\n');
-  const names = rows.map(line => line.split('\t')).filter(([name, ports]) => /^supabase_db_[\w.-]+$/.test(name) && /:54322->5432\/tcp(?:,|$)/.test(ports)).map(([name]) => name);
-  if (names.length !== 1) throw Error('Expected exactly one running Supabase database exposed on port 54322');
+  const names = rows.map(line => line.split('\t')).filter(([name, ports]) => /^supabase_db_[\w.-]+$/.test(name) &&
+    (!backend.project || name === `supabase_db_${backend.project}`) && ports?.split(/,\s*/).some(binding => binding.endsWith(`:${backend.dbPort}->5432/tcp`))).map(([name]) => name);
+  if (names.length !== 1) throw Error(`Expected exactly one running Supabase database exposed on port ${backend.dbPort}`);
   return names[0];
 }
 // Restoring auth and storage recreates their row types. Discard idle API pool
 // connections with prepared statements bound to the old type OIDs, while quiet.
 export function afterRestore({ container }) {
   cli(executable('docker'), ['exec', container, 'timeout', '-s', 'KILL', '30s', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', databaseRole, '-d', 'postgres', '-c',
-    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND state='idle' AND usename IN ('authenticator','supabase_auth_admin','supabase_storage_admin'); NOTIFY pgrst, 'reload schema';`], supabaseDir());
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND state='idle' AND usename IN ('authenticator','supabase_auth_admin','supabase_storage_admin'); NOTIFY pgrst, 'reload schema';`]);
 }
-export async function migrate({ workspace, env }) {
-  requireLocal(env.DATABASE_URL, ['postgres:', 'postgresql:'], '54322');
+export async function migrate({ workspace, env, backend = instanceBackend() }) {
+  requireLocal(env.DATABASE_URL, ['postgres:', 'postgresql:'], backend.dbPort);
   const sandbox = lockedSandbox(workspace);
   try {
     const { exitCode } = await sandbox.run({ command: tools.node, args: ['scripts/migrate.js'], timeoutMs: 120000,
-      env: fixedEnv({ DATABASE_URL: env.DATABASE_URL, MIGRATE_SSL: 'false', NEXT_PUBLIC_APP_URL: env.NEXT_PUBLIC_APP_URL ?? baseUrl, CRON_SECRET: env.CRON_SECRET }) });
+      env: fixedEnv({ DATABASE_URL: env.DATABASE_URL, MIGRATE_SSL: 'false', NEXT_PUBLIC_APP_URL: env.NEXT_PUBLIC_APP_URL ?? `http://127.0.0.1:${backend.appPort}`, CRON_SECRET: env.CRON_SECRET }) });
     if (exitCode !== 0) throw Error('migration failed');
   } catch { throw Error('Pronto migration failed; service output withheld'); }
   finally { await sandbox.dispose?.(); }
@@ -114,8 +151,8 @@ export async function upsertFixture(db, table, rows, wait = ms => new Promise(re
     await wait(250 * 2 ** attempt);
   }
 }
-function fixtureClient({ workspace, env }) {
-  requireLocal(env.NEXT_PUBLIC_SUPABASE_URL, ['http:'], '54321');
+function fixtureClient({ workspace, env, backend = instanceBackend() }) {
+  requireLocal(env.NEXT_PUBLIC_SUPABASE_URL, ['http:'], backend.apiPort);
   const require = createRequire(join(resolve(workspace), 'package.json'));
   const { createClient } = require('@supabase/supabase-js');
   return createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {

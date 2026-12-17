@@ -3,7 +3,7 @@
 import { access, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export async function openSalonStore({ dir, capture, restore, initialize, identity, registerClose }) {
+export async function openSalonStore({ dir, capture, restore, initialize, identity, registerClose, prepareOriginal }) {
   const original = join(dir, 'original.dump'), current = join(dir, 'current.dump');
   const path = join(dir, 'state.json');
   let phase;
@@ -20,8 +20,9 @@ export async function openSalonStore({ dir, capture, restore, initialize, identi
   }
   const fresh = !phase;
   if (fresh) {
-    // capture() publishes by rename. If killed before the first marker, no
-    // mutation has occurred, so recapturing the same original is harmless.
+    // Provision a fresh private DB's schema idempotently. Capture publishes by
+    // rename; a kill before the first marker can retry without seeding twice.
+    await prepareOriginal?.();
     await capture(original);
     await mark('initializing');
   } else await access(original);
