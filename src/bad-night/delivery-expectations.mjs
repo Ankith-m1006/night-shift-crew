@@ -1,3 +1,4 @@
+import { compareStrings } from '../util/order.mjs';
 import { sends } from '../judge/evidence-rules.mjs';
 
 export const deliveryExpectations = {
@@ -14,7 +15,7 @@ export function deliveryFindings({ expect, dependency }, healthy, faulted) {
   // Compare sets, not counts: an additional send is allowed, but cannot
   // replace a missing destination. Unknown identities cannot prove a match.
   function compare(ruleId, field, baseline, actual, project) {
-    const list = rows => [...new Set(rows.map(c => JSON.stringify(project(c))))].sort().map(s => JSON.parse(s));
+    const list = rows => [...new Set(rows.map(c => JSON.stringify(project(c))))].sort(compareStrings).map(s => JSON.parse(s));
     const expected = list(baseline), delivered = list(actual);
     const known = new Set(actual.filter(c => recipient(c) !== null).map(c => JSON.stringify(project(c))));
     if (expected.some(item => !known.has(JSON.stringify(item)))) findings.push({ ruleId, evidence: {

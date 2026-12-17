@@ -96,7 +96,9 @@ async function targeted(app, file, scripts, run, timeoutMs) {
     failures: exitCode === 1 ? rows.filter(r => r.status === 'failed' && r.assertion).map(r => r.id) : [] };
 }
 
-export async function checkProof({ ctx, source, deps, patchFile, basePatch }, runners = { runChecks, runLocked }) {
+const defaultRunners = () => ({ runChecks, runLocked });
+
+export async function checkProof({ ctx, source, deps, patchFile, basePatch }, runners = defaultRunners()) {
   const root = realpathSync(mkdtempSync(ctx.path('work', 'judge-')));
   const fresh = name => makeWorkspace(source, ctx.state.target.commit, join(root, name), deps);
   const patch = resolve(patchFile), testPatch = join(root, 'new-tests.patch');

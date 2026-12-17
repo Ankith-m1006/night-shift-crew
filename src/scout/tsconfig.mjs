@@ -2,27 +2,33 @@
 export function cleanTsconfig(text) {
   const out = [];
   let comma = -1;
-  for (let i = 0; i < text.length; i++) {
+  let i = 0;
+  while (i < text.length) {
     const c = text[i];
     if (text.startsWith("//", i)) {
-      while (i + 1 < text.length && !"\r\n".includes(text[i + 1])) i++;
+      i += 2;
+      while (i < text.length && !"\r\n".includes(text[i])) i++;
       out.push(" ");
     } else if (text.startsWith("/*", i)) {
       const end = text.indexOf("*/", i + 2);
       if (end < 0) throw new SyntaxError("Unterminated tsconfig comment");
-      i = end + 1;
+      i = end + 2;
       out.push(" ");
     } else if (c === '"') {
       const start = i;
-      while (++i < text.length && text[i] !== '"') {
-        if (text[i] === "\\") i++;
+      i++;
+      while (i < text.length) {
+        const ch = text[i++];
+        if (ch === '"') break;
+        if (ch === "\\" && i < text.length) i++;
       }
-      out.push(text.slice(start, i + 1));
+      out.push(text.slice(start, i));
       comma = -1;
     } else {
       if (comma >= 0 && (c === "}" || c === "]")) out[comma] = "";
       if (!" \t\r\n".includes(c)) comma = c === "," ? out.length : -1;
       out.push(c);
+      i++;
     }
   }
   return out.join("");

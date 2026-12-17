@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { compareStrings } from '../util/order.mjs';
 import { parseLimits } from '../limit-flags.mjs';
 import { syntheticReply } from '../edge/node-http.mjs';
 import { CREW_ROOT, Run, LimitReached, StopRequested, loadConfig, readJson, writeJsonAtomic } from '../run.mjs';
@@ -15,7 +16,7 @@ const recovery = 'the same flow succeeds once the dependency is healthy';
 export const faults = ['http500', 'timeout', 'reset', 'refused', 'slow', 'bad_json', 'empty_body', 'rate_limit'];
 export function loadCases(dir, only) {
   const cases = [], ids = new Set();
-  for (const file of readdirSync(dir).filter(f => f.endsWith('.json')).sort()) {
+  for (const file of readdirSync(dir).filter(f => f.endsWith('.json')).sort(compareStrings)) {
     const c = readJson(join(dir, file));
     if (!/^[a-z0-9][a-z0-9-]*$/.test(c.id ?? '') || typeof c.id !== 'string' || ids.has(c.id) ||
         !/^flows\/pronto\/[\w-]+\.json$/.test(c.flow) || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(c.dependency) ||
@@ -78,7 +79,7 @@ async function attempt(c, h, signal, run) {
     return { evidence, result: 'could not run', phase, message: h.redact(String(error?.message ?? error)).slice(0, 512) };
   }
 }
-const signature = a => JSON.stringify([a.result, a.findings?.map(f => f.ruleId).sort()]);
+const signature = a => JSON.stringify([a.result, a.findings?.map(f => f.ruleId).sort(compareStrings)]);
 
 export async function runCases({ cases, run, openHarness, patchFile, report = () => {}, unattended = false, alwaysRepeat = false, signal }) {
   // Replay proofs are always fresh single passes. Only the cases CLI resumes/repeats.

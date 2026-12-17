@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute } from 'node:path';
 import { LimitReached, StopRequested } from '../run.mjs';
+import { compareStrings } from '../util/order.mjs';
 import { faults, runCases } from './cases.mjs';
 
 const fail = reason => ({ pass: false, reason });
 const pass = reason => ({ pass: true, reason });
-const ruleIds = attempt => (attempt.findings ?? []).map(f => f.ruleId).sort();
-const findings = attempt => (attempt.findings ?? []).map(f => JSON.stringify([f.ruleId, f.claim])).sort();
+const ruleIds = attempt => (attempt.findings ?? []).map(f => f.ruleId).sort(compareStrings);
+const findings = attempt => (attempt.findings ?? []).map(f => JSON.stringify([f.ruleId, f.claim])).sort(compareStrings);
 const twice = row => row?.attempts?.length === 2;
 
 // Order is not part of the flow contract: compare multisets, retaining retries,
@@ -23,7 +24,7 @@ function healthyCalls(attempt, host, backend) {
   if (!['not as expected', 'as expected'].includes(attempt.result) || !Array.isArray(h?.fake) ||
       !edge || !edge.some(c => c.host === host && c.faultApplied === false) ||
       !h.fake.some(c => c.host === host)) return null;
-  const keys = rows => rows.map(r => JSON.stringify(r)).sort();
+  const keys = rows => rows.map(r => JSON.stringify(r)).sort(compareStrings);
   const edgeKey = c => [c.host, c.port, c.protocol, c.method, c.path, c.status, c.errorCode, c.faultApplied];
   const excluded = calls.filter(local);
   return { outside: [keys(edge.map(edgeKey)),
@@ -42,7 +43,7 @@ function destinations(fake) {
     if (fixtureRecipient != null) group.recipients.add(fixtureRecipient);
     else group.hashes.add(bodySha256);
   }
-  return [...byRoute.values()].map(g => ({ ...g, recipients: [...g.recipients].sort(), hashes: [...g.hashes].sort() }));
+  return [...byRoute.values()].map(g => ({ ...g, recipients: [...g.recipients].sort(compareStrings), hashes: [...g.hashes].sort(compareStrings) }));
 }
 
 function covers(original, fixed) {

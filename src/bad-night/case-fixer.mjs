@@ -12,14 +12,34 @@ const faults = { timeout: 'did not answer before the deadline', http500: 'return
   reset: 'reset the connection', refused: 'refused the connection', slow: 'responded slowly',
   bad_json: 'returned malformed JSON', empty_body: 'returned an empty body', rate_limit: 'rate limited requests' };
 const sensitive = /password|secret|token|authorization|cookie|api[-_]?key|private[-_]?key/i;
+// Consume each possible key as one token. Retrying at every suffix of a
+// nonmatching key makes long application responses expensive to redact.
+export function redactAssignments(text) {
+  const names = /[\w.-]+/g;
+  const separator = /["']?\s*[:=]\s*/y;
+  const value = /"[^"\n]*"|'[^'\n]*'|[^\s&,;}]+/y;
+  const out = [];
+  let copied = 0, name;
+  while ((name = names.exec(text))) {
+    if (!/secret|token|password|api[-_]?key|authorization|cookie/i.test(name[0])) continue;
+    separator.lastIndex = names.lastIndex;
+    if (!separator.test(text)) continue;
+    value.lastIndex = separator.lastIndex;
+    if (!value.test(text)) continue;
+    out.push(text.slice(copied, separator.lastIndex), '"[removed]"');
+    copied = names.lastIndex = value.lastIndex;
+  }
+  out.push(text.slice(copied));
+  return out.join('');
+}
+
 function clean(text) {
   for (const [name, value] of Object.entries(process.env)) {
     if (sensitive.test(name) && value && value.length >= 4) text = text.replaceAll(value, '[removed]');
   }
-  return text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')
+  return redactAssignments(text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')
     .replace(/\b(?:nsdummy-[\w-]+|sk[-_][\w-]+|gh[pousr]_[\w-]+|AKIA[A-Z0-9]{16})\b/gi, '[removed]')
-    .replace(/\bBearer\s+[^\s"',;]+/gi, 'Bearer [removed]')
-    .replace(/([\w.-]*(?:secret|token|password|api[-_]?key|authorization|cookie)[\w.-]*["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s&,;}]+)/gi, '$1"[removed]"');
+    .replace(/\bBearer\s+[^\s"',;]+/gi, 'Bearer [removed]'));
 }
 
 // Findings store quoted JSON, not necessarily a complete observation. Never send the
