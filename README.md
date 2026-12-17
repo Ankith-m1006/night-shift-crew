@@ -1,11 +1,13 @@
 # night-shift-crew
 
-An overnight crew for a web app. It breaks one thing, has a coding agent fix it, and proves the fix with evidence a person can check in the morning.
+An overnight crew for a web app. **Bad Night** leaves the app's code alone and breaks the world around it: while the app runs normally on this machine, one outside service (faked locally) fails, hangs or returns bad data. The crew checks whether the app told the truth, recovered and kept its data right. A coding agent then fixes what is found, and the evidence is kept for a person to check in the morning.
+
+The five-step table below describes the first prototype (mutation testing), which is now kept only as a self-test of the pipeline.
 
 | Step | Who | What it does |
 |---|---|---|
 | 1. Scout | code | Maps the target: source files, test files, which source the tests reach, and which of the repo's own checks pass on the untouched code. |
-| 2. Breaker | code | Scans the source for small generic faults (operator swaps such as `===` to `!==`), shuffles them with a seed from the run id, and keeps the first one the target's own tests catch. It knows nothing about the target app. |
+| 2. Breaker (prototype self-test) | code | Scans the source for small generic faults (operator swaps such as `===` to `!==`), shuffles them with a seed from the run id, and keeps the first one the target's own tests catch. It knows nothing about the target app. |
 | 3. Fixer | Tirion (headless) | Gets a copy of the broken app with no git history and only the failing check output. It fixes the cause and adds a regression test. |
 | 4. Judge | code + SonarQube | Trusts nothing the Fixer said. It rebuilds from the pinned commit and checks that the fix makes every check pass, that the new test passes on the original code, and that replaying the same fault is caught again. It also checks that no lines were removed from existing tests, then asks SonarQube for its quality gate. |
 | 5. Reporter | code | Writes `REPORT.md` from the step results and the run log only. |
@@ -38,10 +40,17 @@ Needs Node 20+, git, and Tirion signed in (`~/.local/bin/tirion`). To skip the n
 
 The two committed run reports, `runs/20261217-090618/REPORT.md` ($0.35) and `runs/20261217-090854/REPORT.md` ($0.18), show Tirion's estimate for its **last turn only** (`usage.turn`), not the whole session (`usage.session`). The whole-session cost of those Fixer runs was not recorded, so the real figure is unknown and higher. The reports and logs are left as they were. Since commit `11a895a`, the crew records `usage.session`.
 
+## How the first resilience cases were chosen (17 Dec 2026)
+
+- **Flows**: brief 009 (written by Claude Code) gave a general rule: pick the two entry points from Scout's static map that reach the most distinct outside hosts. Tirion applied it and picked `app/api/email/confirm` and `app/api/cron/notify` (`docs/flows.md`).
+- **Dependency**: brief 010 (Claude Code) said to use, for each flow, the outside dependency its route code calls first. Tirion read the routes and chose `api.telegram.org` for both. The faults, http500 and timeout, were fixed in the brief.
+- **Expectations**: written before any run, and general: no findings from rules R1 to R9, and recovery once the service is back. The rules come from brief 005 (Claude Code), coded by Tirion and committed before first use.
+- **Prior knowledge, disclosed**: the coordinating session (Claude, on Ankith's Windows laptop) read Pronto's code at about 14:15, before any run, and noted that its Telegram, WhatsApp and Viber calls have no time limit. Claude Code, writing the briefs on this Mac, did not know about that note when the rule above picked Telegram. Even so, the hang found later is **a confirmed suspicion, not something the crew discovered on its own.**
+
 ## Known limits
 
-- One fault per run so far.
-- The Breaker only keeps faults the existing tests already catch.
+- Resilience cases are hand-written (`cases/`), one dependency and one fault each; Tirion declined to build automatic discovery of host and fault pairs (briefs 007 and 009).
+- The prototype mutation Breaker is kept only as a self-test of the pipeline, not as Bad Night's method.
 - Omega warns that tool calls re-run on resume (there is no durable tool journal). That is safe here because every step is idempotent, but a step cut off mid-way does run again.
 - The Breaker's record of the fault is kept in `runs/<id>/private/`, and the macOS kernel denies the Fixer any read of it (`test/isolation.test.mjs`). Other reads are not confined. With the current self-test Breaker, which edits app code, the Fixer could still compare its copy against the untouched target source, which is public.
 
