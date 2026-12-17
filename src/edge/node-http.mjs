@@ -1,3 +1,4 @@
+import { httpPeer } from './sockets.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import { Duplex } from 'node:stream';
@@ -155,6 +156,7 @@ export function installHttp(begin) {
       safe.method = method;
       safe.hostname = fake ? '127.0.0.1' : target.hostname.replace(/^\[|\]$/g, '');
       safe.port = fake ? 80 : target.port || (transport === https ? 443 : 80);
+      safe[httpPeer] = `${safe.hostname}:${safe.port}`;
       safe.path = fake ? url.pathname + url.search : target.pathname + target.search;
       safe.agent = fake ? fakeAgent(fault) : fault === 'slow' && delayMs > 0
         ? delayedAgent(transport, delayMs) : new transport.Agent();

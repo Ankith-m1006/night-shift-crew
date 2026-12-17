@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { CommandSubagentRunner, createShellSubagentProfile } from "@future-agi/omega-core";
+import { cleanTsconfig } from "./scout/tsconfig.mjs";
 import { writeJsonAtomic } from "./run.mjs";
 import { fixedEnv, tools } from "./tools.mjs";
 import { applyPatch, diffSinceSnapshot, discoverChecks, ensureDeps, ensureSource, fixerSandbox, makeWorkspace, runChecks, snapshotRepo } from "./target.mjs";
@@ -15,35 +16,7 @@ export const TEST_FILE = /(?:(?:^|\/)(?:tests?|__tests__)\/)|(?:\.(?:test|spec)\
 const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const NOT_SOURCE = /(^|\/)(node_modules|public|dist|build|\.next|scripts|docs)\/|\.d\.ts$|\.config\.[cm]?[jt]s$|^[^/]+\.config\./;
 
-// Scan JSON with comments without interpreting punctuation inside quoted strings.
-export function cleanTsconfig(text) {
-  const out = [];
-  let comma = -1;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (text.startsWith("//", i)) {
-      while (i + 1 < text.length && !"\r\n".includes(text[i + 1])) i++;
-      out.push(" ");
-    } else if (text.startsWith("/*", i)) {
-      i = text.indexOf("*/", i + 2);
-      if (i < 0) throw new SyntaxError("Unterminated tsconfig comment");
-      i++;
-      out.push(" ");
-    } else if (c === '"') {
-      const start = i;
-      while (++i < text.length && text[i] !== '"') {
-        if (text[i] === "\\") i++;
-      }
-      out.push(text.slice(start, i + 1));
-      comma = -1;
-    } else {
-      if (comma >= 0 && (c === "}" || c === "]")) out[comma] = "";
-      if (!" \t\r\n".includes(c)) comma = c === "," ? out.length : -1;
-      out.push(c);
-    }
-  }
-  return out.join("");
-}
+export { cleanTsconfig };
 
 // ---------------------------------------------------------------------------------------------
 // Scout: map the app. Which files are source and which are tests, which checks the repo offers,

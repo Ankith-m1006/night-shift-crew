@@ -56,3 +56,4 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 002 Fixer isolation: private Breaker records, kernel-denied to the Fixer, canary test | `docs/build-log/002-fixer-isolation.prompt.md` | Tirion |
 | `.gitignore` lines for local self-check runs | none | Claude Code |
 | 003 Network-edge fault layer: preload, 8 faults, default-deny, fake services | `docs/build-log/003-edge-faults.prompt.md` | Tirion |
+| 004 Raw-socket guard, fake SMTP, Scout v2 static map of outside calls | `docs/build-log/004-scout-v2.prompt.md` | Tirion |

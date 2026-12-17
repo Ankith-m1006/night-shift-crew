@@ -1,6 +1,7 @@
 import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { performance } from 'node:perf_hooks';
+import { installSockets } from './sockets.mjs';
 import { installHttp } from './node-http.mjs';
 import { installFetch } from './fetch.mjs';
 
@@ -27,16 +28,59 @@ function currentPlan() {
 }
 
 function loopback(host) {
+  if (host === '::1') return host;
   if (host === 'localhost') return '127.0.0.1';
   if (host === '[::1]') return host;
   return isIP(host) === 4 && host.startsWith('127.') ? host : null;
 }
 
-function begin(url, method) {
+const socketFaults = new Set(['timeout', 'slow', 'refused', 'reset']);
+
+function matchRule(plan, host, port, method, path) {
+  for (const [index, rule] of (plan.rules ?? []).entries()) {
+    const m = rule.match ?? {};
+    if (!method && (!socketFaults.has(rule.fault) || m.method || m.pathPrefix)) continue;
+    if ((m.host && m.host !== host) || (m.port != null && Number(m.port) !== port) ||
+        (m.method && m.method.toUpperCase() !== method) || (m.pathPrefix && !path.startsWith(m.pathPrefix))) continue;
+    const seen = counts.get(index) ?? 0;
+    counts.set(index, seen + 1);
+    const n = seen - (rule.afterCalls ?? 0);
+    if (n >= 0 && n < (rule.maxFaults ?? Infinity)) return rule;
+  }
+  return { fault: null };
+}
+
+function decision(fields, rule) {
   const start = performance.now(), timestamp = new Date().toISOString();
+  const { fault, id: ruleId = null, delayMs = 0 } = rule;
+  let logged = false;
+  return { fault, delayMs, finish(outcome) {
+    if (logged || !log) return;
+    logged = true;
+    appendFileSync(log, JSON.stringify({ timestamp, ...fields, ...outcome,
+      durationMs: performance.now() - start, faultApplied: fault !== null, fault, ruleId }) + '\n');
+  } };
+}
+
+function beginSocket(host, port, protocol, isPipe) {
+  const plan = currentPlan();
+  const key = `${host === '::1' ? '[::1]' : host}:${port}`;
+  let ip = loopback(host), targetPort = port;
+  if (Object.hasOwn(plan.redirects ?? {}, key)) {
+    const match = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(plan.redirects[key]);
+    ip = match && loopback(match[1]);
+    targetPort = match && Number(match[2]);
+  }
+  const allowed = !isPipe && ip && Number.isInteger(targetPort) && targetPort >= 0 && targetPort <= 65535;
+  return { ip: ip === '[::1]' ? '::1' : ip, port: targetPort,
+    ...decision({ protocol, host, port }, allowed ? matchRule(plan, host, port) : { fault: 'blocked' }) };
+}
+
+function begin(url, method) {
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
   const host = url.hostname, plan = currentPlan();
   const redirected = Object.hasOwn(plan.redirects ?? {}, host);
-  let target = new URL(url), fault = 'blocked', ruleId = null, delayMs = 0;
+  let target = new URL(url), rule = { fault: 'blocked' };
   try {
     if (redirected) {
       target = new URL(plan.redirects[host]);
@@ -46,32 +90,14 @@ function begin(url, method) {
     const ip = loopback(target.hostname);
     if ((redirected || plan.allowHosts?.includes(host)) && ip && ['http:', 'https:'].includes(target.protocol)) {
       target.hostname = ip; // Never resolve a plan-supplied DNS name.
-      fault = null;
-      for (const [index, rule] of (plan.rules ?? []).entries()) {
-        const m = rule.match ?? {};
-        if ((m.host && m.host !== host) || (m.method && m.method.toUpperCase() !== method) ||
-            (m.pathPrefix && !url.pathname.startsWith(m.pathPrefix))) continue;
-        const seen = counts.get(index) ?? 0;
-        counts.set(index, seen + 1);
-        const n = seen - (rule.afterCalls ?? 0);
-        if (n < 0 || n >= (rule.maxFaults ?? Infinity)) continue;
-        ({ fault, id: ruleId, delayMs = 0 } = rule);
-        break;
-      }
+      rule = matchRule(plan, host, port, method, url.pathname);
     }
-  } catch { fault = 'blocked'; }
-  let logged = false;
-  return { target, redirected, fault, delayMs, finish({ status, errorCode, bodySize }) {
-    if (logged || !log) return;
-    logged = true;
-    appendFileSync(log, JSON.stringify({ timestamp, method, protocol: url.protocol, host,
-      port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)), path: url.pathname,
-      bodySize, status, errorCode, durationMs: performance.now() - start, faultApplied: fault !== null,
-      fault, ruleId }) + '\n');
-  } };
+  } catch { rule = { fault: 'blocked' }; }
+  return { target, redirected, ...decision({ method, protocol: url.protocol, host, port, path: url.pathname }, rule) };
 }
 
 if (file || log) {
+  installSockets(beginSocket);
   installHttp(begin);
   installFetch();
 }

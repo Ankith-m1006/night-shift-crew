@@ -4,6 +4,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startFakeServices } from '../src/edge/fake-services.mjs';
 import { healthyPlan, oneRulePlan, writePlan } from '../src/edge/plan.mjs';
+
+import { registerSmtpTest } from './fixtures/smtp-check.mjs';
+
+registerSmtpTest();
 
 const preload = fileURLToPath(new URL('../src/edge/preload.mjs', import.meta.url));
 const host = 'upstream.invalid';
@@ -22,6 +27,8 @@ const run = (name, fn) => test(name, { timeout: 4900 }, fn);
 
 // The same child handles successive IPC messages, so reload is tested in place.
 const childSource = `
+import { connect, createConnection, Socket } from 'node:net';
+import { connect as connectTls } from 'node:tls';
 import { request as httpRequest, get as httpGet } from 'node:http';
 import { request as httpsRequest, get as httpsGet } from 'node:https';
 process.on('message', async ({ client, url, method, body, abortMs }) => {
@@ -31,7 +38,19 @@ process.on('message', async ({ client, url, method, body, abortMs }) => {
   let result;
   try {
     const options = { method, signal: controller.signal, headers: { 'x-secret': 'PRIVATE_HEADER' } };
-    if (client === 'fetch' || client === 'stream-fetch') {
+    if (['connect', 'createConnection', 'Socket', 'tls'].includes(client)) {
+      const { hostname, port } = new URL(url);
+      result = await new Promise((resolve, reject) => {
+        const opts = { host: hostname, port, lookup() { throw Error('unexpected DNS lookup'); } };
+        const socket = client === 'Socket' ? new Socket().connect(opts) : client === 'tls' ? connectTls(opts)
+          : client === 'createConnection' ? createConnection(port, hostname) : connect(opts);
+        socket.on('error', reject);
+        socket.on('data', data => { resolve({ text: data.toString() }); socket.destroy(); });
+        controller.signal.addEventListener('abort', () => {
+          resolve({ aborted: !socket.destroyed && socket.connecting }); socket.destroy();
+        }, { once: true });
+      });
+    } else if (client === 'fetch' || client === 'stream-fetch') {
       if (client === 'stream-fetch') {
         body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); } });
         options.duplex = 'half';
@@ -263,6 +282,44 @@ run('explicitly allowed loopback traffic reaches its original port', async t => 
   assert.equal(fake.calls().length, 2);
   const lines = await readLines(log);
   assert.deepEqual(lines.map(row => row.port), [fake.port, fake.port]);
+});
+
+run('all socket factories refuse outside hosts without DNS, even if HTTP allows them', async t => {
+  const { call, log } = await fixture(t, null, { allowHosts: [host] });
+  for (const client of ['connect', 'createConnection', 'Socket', 'tls']) {
+    const result = await call(client, { url: `tcp://${host}:2525` });
+    assert.ok(result.error?.includes('ECONNREFUSED'), JSON.stringify(result));
+  }
+  const rows = await readLines(log);
+  assert.deepEqual(rows.map(r => r.protocol), ['tcp:', 'tcp:', 'tcp:', 'tls:']);
+  for (const r of rows) assert.deepEqual([r.host, r.port, r.fault, r.errorCode], [host, 2525, 'blocked', 'ECONNREFUSED']);
+});
+
+run('loopback sockets apply only matching TCP faults and never dial for timeout/refused/reset', async t => {
+  let accepts = 0;
+  const server = createTcpServer(s => { accepts++; s.end('hello'); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(r => server.close(r)));
+  const { port } = server.address();
+  const { call, log, install } = await fixture(t);
+  const send = abortMs => call('connect', { url: `tcp://localhost:${port}`, abortMs });
+  const rule = { id: 'socket-rule', match: { host: 'localhost', port } };
+  for (const spec of [null, { ...rule, fault: 'http500' }, { ...rule, match: { port: port + 1 }, fault: 'refused' }]) {
+    await install(spec);
+    assert.equal((await send()).text, 'hello');
+  }
+  for (const fault of ['timeout', 'refused', 'reset', 'slow']) {
+    await install({ ...rule, fault, delayMs: 120 });
+    const r = await send(fault === 'timeout' ? 250 : undefined);
+    if (fault === 'timeout') assert.equal(r.aborted, true);
+    else if (fault === 'slow') { assert.ok(r.ms >= 110); assert.equal(r.text, 'hello'); }
+    else assert.ok(r.error?.includes(fault === 'reset' ? 'ECONNRESET' : 'ECONNREFUSED'));
+    assert.equal(accepts, fault === 'slow' ? 4 : 3);
+  }
+  const rows = await readLines(log);
+  assert.deepEqual(rows.map(r => r.fault), [null, null, null, 'timeout', 'refused', 'reset', 'slow']);
+  assert.ok(rows.slice(3).every(r => r.ruleId === rule.id));
 });
 
 run('preload is inert without either environment variable', async t => {
