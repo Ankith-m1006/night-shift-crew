@@ -48,8 +48,11 @@ The two committed run reports, `runs/20261217-090618/REPORT.md` ($0.35) and `run
 
 - **Confirmation hang** (Telegram does not answer): no response within 15 s, confirmed. Tirion's fix `runs/fix-46c2b01d` is **fixed and proven** (a to e) against fresh evidence (`runs/replay-7e4b7ef8`).
 - **Duplicate messages on retry** (in the original code): a repeated confirmation request resends Viber and WhatsApp. Stacked fix `runs/fix-2912694c` removes the duplicates but is **not proven**: R6 and part e fire. The proposed rule changes are held so they are not made after seeing the result.
-- **Lost reminder** (the scheduled job claims before it sends): fix `runs/fix-63bb15d9` passed a to e and the retry cases, but is **not finished**. During a Telegram http500 it holds back the same client's Viber and WhatsApp until Telegram recovers, where the original sent them (`runs/cases-e2d66ba7`). Our rules missed this because they do not compare delivery with the original's.
+- **Lost reminder** (the scheduled job claims before it sends): fix `runs/fix-63bb15d9` passed a to e and the retry cases, but is **not finished**; the stricter Judge says not proven (`runs/rejudge-f2f0cf7e`). A second fix, `runs/fix-17876fe8`, is also **not proven** (`runs/rejudge-bc7b516b`). It is "as expected" under 2 of 8 fault kinds (timeout and refused), and no worse than the original under 4 more (reset, bad_json, empty_body and rate_limit; there the original is not as expected either). Under http500 its failure response does not say what was delivered (R6). Under slow it sends one by one and runs past the 15 s budget for two recipients. Part of the slow result was a harness bug, fixed in brief 024. During a Telegram http500 it holds back the same client's Viber and WhatsApp until Telegram recovers, where the original sent them (`runs/cases-e2d66ba7`). Our rules missed this because they do not compare delivery with the original's.
 - **False success**: the original confirmation answers `{"sent": true}` while its Telegram send failed (R3).
+
+- **Unexplained, seen on both versions:** an occasional delay of about 5 s before the first email send. A 15 s stall seen once (`runs/rejudge-04f90e95`) was **not reproduced** in 18 passes on each version (`runs/cases-0bce3231`, `runs/cases-bf2a869a`); it is not fixed, just not seen again.
+- **Message text:** the fixes do not change message arguments. Hashes of message bodies differ between versions, likely because each run seeds its due time relative to its own start; bodies are not stored, so this is not confirmed.
 
 ## How the first resilience cases were chosen (17 Dec 2026)
 
@@ -92,6 +95,7 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 012 Fix-and-prove step (Fixer + Judge v2). Tirion's session ended on a permission request before its own real run; Claude Code ran the tests and the real fix command | `docs/build-log/012-fixer-judge-v2.prompt.md` | Tirion |
 | 012b Seed conflict between sessions fixed; replay-only command | `docs/build-log/012b-replay-only.prompt.md` | Tirion |
 | 013 Hardening: per-case reseed, resume, signals and port cleanup, DB timeouts, keep-awake, multi-pass; fallback-aware rules; neutral fake replies | `docs/build-log/013-hardening.prompt.md` | Tirion |
+| 024 Responses kept in evidence; fake SMTP routing kept across plan reloads (a harness bug behind an ECONNREFUSED); slow case | `docs/build-log/024-response-body-and-smtp.prompt.md` | Tirion |
 | 023 SonarQube fixes: deterministic sorts, linear-time redaction scan, fresh default object, tsconfig cursor | `docs/build-log/023-sonar-fixes-3.prompt.md` | Tirion |
 | 022, 022b R6 accepts a response that names or counts failed deliveries; part e compares outside calls and recipients, excludes only the app's own backend (reported as information); per-send start times; refused case | `docs/build-log/022-r6-and-part-e.prompt.md`, `022b-narrow-part-e.prompt.md` | Tirion |
 | 021 DNS answers for redirected hosts, so the fake SMTP is reachable (no email was delivered in any earlier run) | `docs/build-log/021-dns-redirect.prompt.md` | Tirion |

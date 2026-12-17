@@ -1,5 +1,5 @@
-// Project only call metadata into the public report, never bodies or headers.
-export function caseEvidence({ outsideCalls, dbChanges = [], serverLog = {} }, redact = value => value, phaseStartedAt) {
+// Outbound calls retain only metadata; route responses retain a bounded redacted excerpt.
+export function caseEvidence({ response, outsideCalls, dbChanges = [], serverLog = {} }, redact = value => value, phaseStartedAt) {
   const startOffsetMs = c => {
     const offset = Date.parse(c.timestamp) - phaseStartedAt;
     return Number.isFinite(offset) ? offset : null;
@@ -19,5 +19,10 @@ export function caseEvidence({ outsideCalls, dbChanges = [], serverLog = {} }, r
   const hosts = [...new Set([...edge, ...fake].map(c => c.host).filter(Boolean))];
   const clean = value => JSON.parse(JSON.stringify(value, (_, v) => typeof v === 'string' ? redact(v) : v));
   const lines = (serverLog.lines ?? []).slice(-40).map(({ stream, line }) => ({ stream, line: redact(line).slice(0, 1024) }));
-  return { hosts, fake, edge, dbChanges: clean(dbChanges), serverLog: { alive: serverLog.alive ?? null, captured: serverLog.captured === true, lines } };
+  const responses = response.map(({ status, body }) => {
+    const excerpt = Buffer.alloc(4096);
+    const length = excerpt.write(redact(body)); // UTF-8 write never splits a code point.
+    return { status, body: excerpt.toString('utf8', 0, length) };
+  });
+  return { response: responses, hosts, fake, edge, dbChanges: clean(dbChanges), serverLog: { alive: serverLog.alive ?? null, captured: serverLog.captured === true, lines } };
 }

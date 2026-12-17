@@ -91,6 +91,17 @@ test('each repeat restores baseline and fault state but preserves faulted DB for
   const round = ['healthy','restore','run','restore','http500','run','healthy','run'];
   assert.deepEqual(s.calls, [...round, ...round, 'close']);
 });
+test('saved phase responses redact before truncating at a UTF-8 byte boundary', async t => {
+  const prefix = 'x'.repeat(4085);
+  const trial = [[200, 'test-sensitive'], [502, prefix + 'test-sensitive😀tail'], [200, 'back']];
+  const s = suite(t, { replies: [...trial, ...trial] });
+  await s.execute();
+  for (const { evidence } of s.read().attempts) {
+    assert.deepEqual(evidence.healthy.response, [{ status: 200, body: '[removed]' }]);
+    assert.deepEqual(evidence.faulted.response, [{ status: 502, body: prefix + '[removed]' }]);
+    assert.deepEqual(evidence.recovery.response, [{ status: 200, body: 'back' }]);
+  }
+});
 test('stable violations retain rule IDs and quoted evidence', async t => {
   const bad = [[200], [504, 'at handler (test-sensitive.js:1:2)'], [500]];
   const [row] = await suite(t, { replies: [...bad, ...bad] }).execute();

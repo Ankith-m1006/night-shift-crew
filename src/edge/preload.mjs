@@ -11,6 +11,8 @@ const { NIGHT_SHIFT_CALL_LOG: log, NIGHT_SHIFT_FAULT_PLAN: file } = process.env;
 const none = { allowHosts: [], redirects: {}, rules: [] };
 let revision, plan = none, counts = new Map();
 
+// Clients can cache DNS answers across plan changes. Keep their identity, not
+// the redirect target or fault: beginSocket reads both from the current plan.
 const resolvedPeers = new Map();
 
 function currentPlan() {
@@ -22,13 +24,11 @@ function currentPlan() {
       plan = JSON.parse(readFileSync(file, 'utf8'));
       revision = version;
       counts.clear();
-      resolvedPeers.clear();
     }
     return plan ?? none;
   } catch {
     // Missing, partial and unreadable plans must never enable a real call.
     revision = undefined;
-    resolvedPeers.clear();
     return none;
   }
 }

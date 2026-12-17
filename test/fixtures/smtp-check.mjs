@@ -30,7 +30,16 @@ async function resolveDestination() {
   assert.equal(address, '127.0.0.1');
   return address;
 }
-const socket = connect(2525, process.env.TEST_SMTP_DNS === 'yes' ? await resolveDestination() : 'smtp.invalid');
+const destination = process.env.TEST_SMTP_DNS === 'yes' ? await resolveDestination() : 'smtp.invalid';
+if (process.env.TEST_SMTP_RECOVERY === 'yes') {
+  // Recovery replaces the plan while the mailer retains its numeric DNS answer.
+  const { readFileSync, renameSync, writeFileSync } = await import('node:fs');
+  const path = process.env.NIGHT_SHIFT_FAULT_PLAN;
+  const plan = JSON.parse(readFileSync(path));
+  writeFileSync(path + '.healthy', JSON.stringify({ ...plan, rules: [] }));
+  renameSync(path + '.healthy', path);
+}
+const socket = connect(2525, destination);
 const lines = createInterface({ input: socket, crlfDelay: Infinity })[Symbol.asyncIterator]();
 async function expect(code) {
   const { value } = await lines.next();
@@ -56,7 +65,8 @@ try {
 `;
 
 export function registerSmtpTest() {
-  for (const dnsFirst of [false, true]) test(`${dnsFirst ? 'DNS-then-connect' : 'raw'} SMTP redirect records only envelope count and message metadata`, async t => {
+  for (const mode of ['raw', 'DNS-then-connect', 'cached DNS after recovery']) test(`${mode} SMTP redirect records only envelope count and message metadata`, async t => {
+    const dnsFirst = mode !== 'raw', recovery = mode === 'cached DNS after recovery';
     const dir = await mkdtemp(join(tmpdir(), 'night-smtp-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const logFile = join(dir, 'received.jsonl');
@@ -64,9 +74,11 @@ export function registerSmtpTest() {
     const fake = await startFakeSmtp({ port: 0, logFile, originalHost: 'smtp.invalid', planPath: plan });
     t.after(() => fake.close());
     const edgeLog = join(dir, 'edge.jsonl');
-    writePlan(plan, healthyPlan({ recipientProfiles: {'smtp.invalid':{aliases:{'first@private.invalid':1, 'second@private.invalid':2}}}, redirects: { 'http.invalid': 'http://127.0.0.1', 'smtp.invalid:2525': `127.0.0.1:${fake.port}` } }));
+    const initial = healthyPlan({ recipientProfiles: {'smtp.invalid':{aliases:{'first@private.invalid':1, 'second@private.invalid':2}}}, redirects: { 'http.invalid': 'http://127.0.0.1', 'smtp.invalid:2525': `127.0.0.1:${fake.port}` } });
+    if (recovery) initial.rules.push({ id: 'smtp-down', match: { host: 'smtp.invalid', port: 2525 }, fault: 'refused' });
+    writePlan(plan, initial);
     const { stdout } = await promisify(execFile)(process.execPath, ['--import', preload, '--input-type=module', '--eval', smtpExchange], {
-      env: { ...process.env, TEST_SMTP_DNS: dnsFirst ? 'yes' : 'no', NIGHT_SHIFT_FAULT_PLAN: plan, NIGHT_SHIFT_CALL_LOG: edgeLog },
+      env: { ...process.env, TEST_SMTP_DNS: dnsFirst ? 'yes' : 'no', TEST_SMTP_RECOVERY: recovery ? 'yes' : 'no', NIGHT_SHIFT_FAULT_PLAN: plan, NIGHT_SHIFT_CALL_LOG: edgeLog },
       timeout: 4000,
     });
     const body = 'Private ☕\r\n.dot\r\n';
