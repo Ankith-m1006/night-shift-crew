@@ -1,0 +1,18 @@
+# Fix report: confirm-appointment-timeout
+
+Verdict: **not proven**
+
+Evidence: `runs/cases-d0a207e3-c9a0-40b6-8fb3-a86435987115/cases/confirm-appointment-timeout.json`
+Target: `78ae2ba4a673e2f4ff965ca4d65b78d6a5489188`
+
+- a. Existing checks on the patched target: pass — all discovered checks passed
+- b. New test fails on the original: pass — new assertions failed on original
+- c. New test passes with the patch: pass — new tests passed on fixed code
+- d. Original finding and fixed recovery replay twice: not proven — Fixed code did not yield “as expected” twice.
+- e. Healthy flow preserves outside calls: not proven — Healthy flow did not succeed twice on both versions with matching recorded outside calls.
+
+Fixer note:
+
+> Telegram sends had no timeout, and `/api/email/confirm` ignored their failure results. Each Telegram send now aborts after three seconds. The route continues attempting other notifications and returns HTTP 502 with the failed deliveries instead of claiming success.
+> 
+> A new Vitest regression stalls both owner and client Telegram sends and verifies that both are aborted and reported before the 15-second deadline. It failed on the original code; all 50 unit tests pass with the fix. Changes are uncommitted.
