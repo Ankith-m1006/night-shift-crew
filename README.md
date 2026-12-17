@@ -34,6 +34,10 @@ Needs Node 20+, git, and Tirion signed in (`~/.local/bin/tirion`). To skip the n
 - `runs/20261217-090618`: **FAIL**, kept unedited. Patches were silently not applied inside the workspaces, so Tirion saw passing checks and changed unrelated code. The Judge's replay caught it. Fixed in the next commit.
 - `runs/20261217-090854`: **PASS**. The fault was `===` flipped to `!==` in a webhook route. Tirion reverted it in 41 s and added a regression test, and the replay is caught by the new test suite.
 
+### Correction, 17 Dec 2026 (spend figures)
+
+The two committed run reports, `runs/20261217-090618/REPORT.md` ($0.35) and `runs/20261217-090854/REPORT.md` ($0.18), show Tirion's estimate for its **last turn only** (`usage.turn`), not the whole session (`usage.session`). The whole-session cost of those Fixer runs was not recorded, so the real figure is unknown and higher. The reports and logs are left as they were. Since commit `11a895a`, the crew records `usage.session`.
+
 ## Known limits
 
 - One fault per run so far.
