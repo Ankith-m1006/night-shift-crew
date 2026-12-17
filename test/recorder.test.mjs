@@ -22,6 +22,7 @@ test('starter files describe two distinct service requests without stored creden
   for (const id of ['confirm-appointment', 'scheduled-notifications']) {
     const flow = JSON.parse(readFileSync(new URL(`../flows/pronto/${id}.json`, import.meta.url)));
     assert.equal(flow.id, id); assert.equal(flow.steps.length, 1);
-    assert.match(flow.steps[0].headers.authorization, /^Bearer \$\{[A-Z_]+\}$/);
+    assert.deepEqual(flow.steps[0].headers, {});
+    assert.match(flow.steps[0].auth, /^service:[A-Z_]+$/);
   }
 });

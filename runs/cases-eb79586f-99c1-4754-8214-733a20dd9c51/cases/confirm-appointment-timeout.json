@@ -1,0 +1,57 @@
+{
+  "id": "confirm-appointment-timeout",
+  "flow": "flows/pronto/confirm-appointment.json",
+  "dependency": "api.telegram.org",
+  "fault": "timeout",
+  "expect": {
+    "rules": "no findings from evidence-rules R1 to R9",
+    "recovery": "the same flow succeeds once the dependency is healthy"
+  },
+  "result": "not as expected",
+  "attempts": [
+    {
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R2",
+          "severity": "high",
+          "claim": "The flow exceeded its deadline or never returned a complete response.",
+          "evidence": {
+            "healthy.elapsedMs": "527.4856249999993",
+            "faulted.elapsedMs": "15001.492750000001",
+            "faulted.flowTimeoutMs": "15000",
+            "faulted.response": "[{\"status\":null,\"headers\":{},\"body\":\"\",\"complete\":false,\"truncated\":false,\"error\":\"TimeoutError\",\"elapsedMs\":15001.472125}]"
+          }
+        },
+        {
+          "ruleId": "dependency",
+          "evidence": {
+            "faulted.appliedFaults": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R2",
+          "severity": "high",
+          "claim": "The flow exceeded its deadline or never returned a complete response.",
+          "evidence": {
+            "healthy.elapsedMs": "263.78766700000415",
+            "faulted.elapsedMs": "15002.476666000002",
+            "faulted.flowTimeoutMs": "15000",
+            "faulted.response": "[{\"status\":null,\"headers\":{},\"body\":\"\",\"complete\":false,\"truncated\":false,\"error\":\"TimeoutError\",\"elapsedMs\":15002.454542000007}]"
+          }
+        },
+        {
+          "ruleId": "dependency",
+          "evidence": {
+            "faulted.appliedFaults": "[]"
+          }
+        }
+      ]
+    }
+  ]
+}

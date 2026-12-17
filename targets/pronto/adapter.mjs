@@ -89,7 +89,7 @@ export async function migrate({ workspace, env }) {
 const id = n => `97437524-98ac-4bf3-b842-${String(n).padStart(12, '0')}`;
 const phone = n => `+120255501${String(n).padStart(2, '0')}`;
 const email = name => `${name}@night-shift.test`;
-export async function seed({ workspace, env }) {
+export async function seed({ workspace, env, caseReminder = false }) {
   requireLocal(env.NEXT_PUBLIC_SUPABASE_URL, ['http:'], '54321');
   const require = createRequire(join(resolve(workspace), 'package.json'));
   const { createClient } = require('@supabase/supabase-js');
@@ -111,7 +111,8 @@ export async function seed({ workspace, env }) {
   }
   async function put(table, rows) {
     const { error } = await db.from(table).upsert(rows, { onConflict: 'id' });
-    if (error) throw Error(`Fixture upsert failed for ${table}`);
+    // Appointment diagnostics contain no credential columns. Never include row details.
+    if (error) throw Error(`Fixture upsert failed for ${table}${table === 'appointments' ? `: ${error.message}` : ''}`);
   }
   const dummySecrets = [];
   function dummy(name) {
@@ -131,8 +132,17 @@ export async function seed({ workspace, env }) {
   const day = new Date(); day.setUTCHours(10, 0, 0, 0);
   await put('appointments', [1, 2, 3].map(n => {
     // Separate times of day too, so a later seed cannot overlap an old fixture slot.
-    const start = +day + n * 86400000 + n * 3600000;
-    return { id: id(40 + n), business_id, client_id: id(30 + n), employee_id: id(11 + (n - 1) % 2), service_id: id(21 + (n - 1) % 2), starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1800000).toISOString(), price: 25 };
+    // /api/cron/notify selects confirmed bookings 23–25 hours from now.
+    const due = caseReminder && n === 1;
+    const start = due ? Date.now() + 86400000 : +day + n * 86400000 + n * 3600000;
+    // PostgREST bulk upserts use one column set; omitted statuses become NULL.
+    return { status: due ? 'confirmed' : 'pending', id: id(40 + n), business_id, client_id: id(30 + n), employee_id: id(11 + (n - 1) % 2), service_id: id(21 + (n - 1) % 2), starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1800000).toISOString(), price: 25 };
   }));
+  if (caseReminder) {
+    // A previous fixture run may already have claimed this specific reminder.
+    const { error } = await db.from('notification_log').delete().eq('business_id', business_id)
+      .eq('ref_id', id(41)).in('type', ['confirm', 'reminder_24h']).eq('channel', 'email');
+    if (error) throw Error('Could not prepare fixture reminder');
+  }
   return { dummySecrets };
 }

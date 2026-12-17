@@ -1,0 +1,43 @@
+{
+  "id": "scheduled-notifications-http500",
+  "flow": "flows/pronto/scheduled-notifications.json",
+  "dependency": "api.telegram.org",
+  "fault": "http500",
+  "expect": {
+    "rules": "no findings from evidence-rules R1 to R9",
+    "recovery": "the same flow succeeds once the dependency is healthy"
+  },
+  "result": "not as expected",
+  "attempts": [
+    {
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R7",
+          "severity": "medium",
+          "claim": "The restored-service run still failed or exhibited an evidenced problem.",
+          "evidence": {
+            "healthy.response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":1,\\\"results\\\":[\\\"reminder_24h:97437524-98ac-4bf3-b842-000000000041\\\"],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T11:13:42.243Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T10:13:42.243Z\\\",\\\"to\\\":\\\"2026-12-18T12:13:42.243Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T11:58:42.243Z\\\",\\\"to\\\":\\\"2026-12-17T12:28:42.243Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T09:13:42.243Z\\\",\\\"to\\\":\\\"2026-12-17T11:13:42.243Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":227.10258299999987}",
+            "recovery.response": "[{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":0,\\\"results\\\":[],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T11:13:43.948Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T10:13:43.948Z\\\",\\\"to\\\":\\\"2026-12-18T12:13:43.948Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T11:58:43.948Z\\\",\\\"to\\\":\\\"2026-12-17T12:28:43.948Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T09:13:43.948Z\\\",\\\"to\\\":\\\"2026-12-17T11:13:43.948Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":15.974167000000307}]",
+            "recovery.findings": "[{\"ruleId\":\"R4\",\"severity\":\"high\",\"claim\":\"The successful response is missing a baseline database write.\",\"evidence\":{\"healthy.dbChanges\":\"[{\\\"table\\\":\\\"public.notification_log\\\",\\\"kind\\\":\\\"added\\\",\\\"id\\\":\\\"[\\\\\\\"39775d56-5fa3-485b-9d5d-c17c3ff64443\\\\\\\"]\\\",\\\"hash\\\":\\\"9a6319bb462d60016dcc134a481c062f216fa50ff8286fafbc7476f9fb9efeed\\\",\\\"contentHash\\\":\\\"51583ba7502686c7a120671cb8fb3cfd3d9275cbcde00cae9e156751337faec2\\\",\\\"states\\\":[]}]\",\"faulted.dbChanges\":\"[]\",\"faulted.response\":\"{\\\"status\\\":200,\\\"headers\\\":{\\\"content-type\\\":\\\"application/json\\\"},\\\"body\\\":\\\"{\\\\\\\"ok\\\\\\\":true,\\\\\\\"sent\\\\\\\":0,\\\\\\\"results\\\\\\\":[],\\\\\\\"debug\\\\\\\":{\\\\\\\"now\\\\\\\":\\\\\\\"2026-12-17T11:13:43.948Z\\\\\\\",\\\\\\\"window_24h\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-18T10:13:43.948Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-18T12:13:43.948Z\\\\\\\"},\\\\\\\"appts24\\\\\\\":{\\\\\\\"count\\\\\\\":1,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_1h\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-17T11:58:43.948Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-17T12:28:43.948Z\\\\\\\"},\\\\\\\"appts1h\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_thankyou\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-17T09:13:43.948Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-17T11:13:43.948Z\\\\\\\"},\\\\\\\"thankyou\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_reactivation\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-11-16T18:30:00.000Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-11-17T18:29:59.999Z\\\\\\\"},\\\\\\\"reactivation\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null}}}\\\",\\\"complete\\\":true,\\\"truncated\\\":false,\\\"elapsedMs\\\":15.974167000000307}\"}}]"
+          }
+        }
+      ]
+    },
+    {
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R7",
+          "severity": "medium",
+          "claim": "The restored-service run still failed or exhibited an evidenced problem.",
+          "evidence": {
+            "healthy.response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":1,\\\"results\\\":[\\\"reminder_24h:97437524-98ac-4bf3-b842-000000000041\\\"],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T11:13:45.452Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T10:13:45.452Z\\\",\\\"to\\\":\\\"2026-12-18T12:13:45.452Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T11:58:45.452Z\\\",\\\"to\\\":\\\"2026-12-17T12:28:45.452Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T09:13:45.452Z\\\",\\\"to\\\":\\\"2026-12-17T11:13:45.452Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":216.23579099999915}",
+            "recovery.response": "[{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":0,\\\"results\\\":[],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T11:13:50.509Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T10:13:50.509Z\\\",\\\"to\\\":\\\"2026-12-18T12:13:50.509Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T11:58:50.509Z\\\",\\\"to\\\":\\\"2026-12-17T12:28:50.509Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T09:13:50.509Z\\\",\\\"to\\\":\\\"2026-12-17T11:13:50.509Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":15.533750000002328}]",
+            "recovery.findings": "[{\"ruleId\":\"R4\",\"severity\":\"high\",\"claim\":\"The successful response is missing a baseline database write.\",\"evidence\":{\"healthy.dbChanges\":\"[{\\\"table\\\":\\\"public.notification_log\\\",\\\"kind\\\":\\\"added\\\",\\\"id\\\":\\\"[\\\\\\\"db097ad6-aded-468f-aa01-cb5f6bcd8e54\\\\\\\"]\\\",\\\"hash\\\":\\\"cce12b0a84e14dec7cbbe5221c5acbd25ebc6462de91dda962ad9984514eec28\\\",\\\"contentHash\\\":\\\"9ae8e8bf1242563068fd84fade23d60b84ac8d231f55a50ebcdd6101f1db2628\\\",\\\"states\\\":[]}]\",\"faulted.dbChanges\":\"[]\",\"faulted.response\":\"{\\\"status\\\":200,\\\"headers\\\":{\\\"content-type\\\":\\\"application/json\\\"},\\\"body\\\":\\\"{\\\\\\\"ok\\\\\\\":true,\\\\\\\"sent\\\\\\\":0,\\\\\\\"results\\\\\\\":[],\\\\\\\"debug\\\\\\\":{\\\\\\\"now\\\\\\\":\\\\\\\"2026-12-17T11:13:50.509Z\\\\\\\",\\\\\\\"window_24h\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-18T10:13:50.509Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-18T12:13:50.509Z\\\\\\\"},\\\\\\\"appts24\\\\\\\":{\\\\\\\"count\\\\\\\":1,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_1h\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-17T11:58:50.509Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-17T12:28:50.509Z\\\\\\\"},\\\\\\\"appts1h\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_thankyou\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-17T09:13:50.509Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-17T11:13:50.509Z\\\\\\\"},\\\\\\\"thankyou\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_reactivation\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-11-16T18:30:00.000Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-11-17T18:29:59.999Z\\\\\\\"},\\\\\\\"reactivation\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null}}}\\\",\\\"complete\\\":true,\\\"truncated\\\":false,\\\"elapsedMs\\\":15.533750000002328}\"}}]"
+          }
+        }
+      ]
+    }
+  ]
+}

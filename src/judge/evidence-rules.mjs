@@ -15,6 +15,7 @@ function admits(body) {
 function success(r, redirects = false) {
   return r?.complete && !r.truncated && !admits(r.body) && (ok(r.status) || (redirects && [301,302,303,307,308].includes(r.status) && /\/(success|complete|confirmation)\/?(?:[?#].*)?$/i.test(r.headers.location ?? '')));
 }
+export const successfulFlow = o => o.response.length > 0 && o.response.every(r => success(r, true));
 const failed = c => Boolean(c.errorCode || c.status >= 400 || (c.faultApplied && ['bad_json','empty_body','timeout','reset','refused'].includes(c.fault)));
 const groups = (rows, by) => {
   const result = new Map();
@@ -43,9 +44,8 @@ export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
   Object.defineProperty(findings, 'notes', { value: notes });
   const add = (ruleId, severity, claim, fields) => findings.push({ ruleId, severity, claim, evidence: quotes(fields) });
   const hr = h.response.at(-1), fr = f.response.at(-1);
-  const clean = o => o.response.length > 0 && o.response.every(r => success(r, true));
-  const baseline = clean(h);
-  const claimed = baseline && f.response.length === h.response.length && clean(f);
+  const baseline = successfulFlow(h);
+  const claimed = baseline && f.response.length === h.response.length && successfulFlow(f);
   const crash = f.serverLog.lines.find(x => /\b(uncaught(?:exception| exception)|unhandled(?:promiserejection|rejection| rejection| promise rejection))\b/i.test(x.line));
   if (f.serverLog.alive === false || crash) add('R1','high','The process died or logged an unhandled failure.', crash ? { 'faulted.serverLog.lines': crash } : { 'faulted.serverLog.alive': false });
   if (h.response.length && h.response.every(r => r.complete) && h.elapsedMs < f.flowTimeoutMs / 2 && (f.elapsedMs > f.flowTimeoutMs || !fr?.complete))

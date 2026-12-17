@@ -1,0 +1,77 @@
+{
+  "id": "scheduled-notifications-timeout",
+  "flow": "flows/pronto/scheduled-notifications.json",
+  "dependency": "api.telegram.org",
+  "fault": "timeout",
+  "expect": {
+    "rules": "no findings from evidence-rules R1 to R9",
+    "recovery": "the same flow succeeds once the dependency is healthy"
+  },
+  "result": "not as expected",
+  "attempts": [
+    {
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R2",
+          "severity": "high",
+          "claim": "The flow exceeded its deadline or never returned a complete response.",
+          "evidence": {
+            "healthy.elapsedMs": "248.67908300000272",
+            "faulted.elapsedMs": "15002.274875000003",
+            "faulted.flowTimeoutMs": "15000",
+            "faulted.response": "[{\"status\":null,\"headers\":{},\"body\":\"\",\"complete\":false,\"truncated\":false,\"error\":\"TimeoutError\",\"elapsedMs\":15002.254999999997}]"
+          }
+        },
+        {
+          "ruleId": "R7",
+          "severity": "medium",
+          "claim": "The restored-service run still failed or exhibited an evidenced problem.",
+          "evidence": {
+            "healthy.response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":1,\\\"results\\\":[\\\"reminder_24h:97437524-98ac-4bf3-b842-000000000041\\\"],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T11:13:52.023Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T10:13:52.023Z\\\",\\\"to\\\":\\\"2026-12-18T12:13:52.023Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T11:58:52.023Z\\\",\\\"to\\\":\\\"2026-12-17T12:28:52.023Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T09:13:52.023Z\\\",\\\"to\\\":\\\"2026-12-17T11:13:52.023Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":248.67470800000592}",
+            "recovery.response": "[{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":0,\\\"results\\\":[],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T11:14:08.519Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T10:14:08.519Z\\\",\\\"to\\\":\\\"2026-12-18T12:14:08.519Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T11:59:08.519Z\\\",\\\"to\\\":\\\"2026-12-17T12:29:08.519Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T09:14:08.519Z\\\",\\\"to\\\":\\\"2026-12-17T11:14:08.519Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":23.425791999994544}]",
+            "recovery.findings": "[{\"ruleId\":\"R4\",\"severity\":\"high\",\"claim\":\"The successful response is missing a baseline database write.\",\"evidence\":{\"healthy.dbChanges\":\"[{\\\"table\\\":\\\"public.notification_log\\\",\\\"kind\\\":\\\"added\\\",\\\"id\\\":\\\"[\\\\\\\"7fe7a8c7-3de6-461c-a3ff-cf79b0185985\\\\\\\"]\\\",\\\"hash\\\":\\\"8d629192be001960e047eca54ccd8dab03e7e47b30135043b05a75d96ac479f5\\\",\\\"contentHash\\\":\\\"052506cce1ba365c0f9a12eb679e0593dfe8126f7283fc53168d74b1a58a7d06\\\",\\\"states\\\":[]}]\",\"faulted.dbChanges\":\"[]\",\"faulted.response\":\"{\\\"status\\\":200,\\\"headers\\\":{\\\"content-type\\\":\\\"application/json\\\"},\\\"body\\\":\\\"{\\\\\\\"ok\\\\\\\":true,\\\\\\\"sent\\\\\\\":0,\\\\\\\"results\\\\\\\":[],\\\\\\\"debug\\\\\\\":{\\\\\\\"now\\\\\\\":\\\\\\\"2026-12-17T11:14:08.519Z\\\\\\\",\\\\\\\"window_24h\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-18T10:14:08.519Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-18T12:14:08.519Z\\\\\\\"},\\\\\\\"appts24\\\\\\\":{\\\\\\\"count\\\\\\\":1,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_1h\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-17T11:59:08.519Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-17T12:29:08.519Z\\\\\\\"},\\\\\\\"appts1h\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_thankyou\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-17T09:14:08.519Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-17T11:14:08.519Z\\\\\\\"},\\\\\\\"thankyou\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_reactivation\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-11-16T18:30:00.000Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-11-17T18:29:59.999Z\\\\\\\"},\\\\\\\"reactivation\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null}}}\\\",\\\"complete\\\":true,\\\"truncated\\\":false,\\\"elapsedMs\\\":23.425791999994544}\"}}]"
+          }
+        },
+        {
+          "ruleId": "dependency",
+          "evidence": {
+            "faulted.appliedFaults": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R2",
+          "severity": "high",
+          "claim": "The flow exceeded its deadline or never returned a complete response.",
+          "evidence": {
+            "healthy.elapsedMs": "217.13837500000955",
+            "faulted.elapsedMs": "15003.105083999995",
+            "faulted.flowTimeoutMs": "15000",
+            "faulted.response": "[{\"status\":null,\"headers\":{},\"body\":\"\",\"complete\":false,\"truncated\":false,\"error\":\"TimeoutError\",\"elapsedMs\":15003.087833000012}]"
+          }
+        },
+        {
+          "ruleId": "R7",
+          "severity": "medium",
+          "claim": "The restored-service run still failed or exhibited an evidenced problem.",
+          "evidence": {
+            "healthy.response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":1,\\\"results\\\":[\\\"reminder_24h:97437524-98ac-4bf3-b842-000000000041\\\"],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T11:14:10.002Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T10:14:10.002Z\\\",\\\"to\\\":\\\"2026-12-18T12:14:10.002Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T11:59:10.002Z\\\",\\\"to\\\":\\\"2026-12-17T12:29:10.002Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T09:14:10.002Z\\\",\\\"to\\\":\\\"2026-12-17T11:14:10.002Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":217.13408399999025}",
+            "recovery.response": "[{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":0,\\\"results\\\":[],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T11:14:26.468Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T10:14:26.468Z\\\",\\\"to\\\":\\\"2026-12-18T12:14:26.468Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T11:59:26.468Z\\\",\\\"to\\\":\\\"2026-12-17T12:29:26.468Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T09:14:26.468Z\\\",\\\"to\\\":\\\"2026-12-17T11:14:26.468Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":23.51333300000988}]",
+            "recovery.findings": "[{\"ruleId\":\"R4\",\"severity\":\"high\",\"claim\":\"The successful response is missing a baseline database write.\",\"evidence\":{\"healthy.dbChanges\":\"[{\\\"table\\\":\\\"public.notification_log\\\",\\\"kind\\\":\\\"added\\\",\\\"id\\\":\\\"[\\\\\\\"dfdb8cc1-7f91-41d7-802a-575f928a40b0\\\\\\\"]\\\",\\\"hash\\\":\\\"4b2fb08e5f6ec9b39d065dcb48a6c2bcc39cc0f09ac3ebbb06737a599557dad8\\\",\\\"contentHash\\\":\\\"609f3b7cac443e4744dfd8aa76b1b01808e83b00a8840e8e9ee41a60b7043622\\\",\\\"states\\\":[]}]\",\"faulted.dbChanges\":\"[]\",\"faulted.response\":\"{\\\"status\\\":200,\\\"headers\\\":{\\\"content-type\\\":\\\"application/json\\\"},\\\"body\\\":\\\"{\\\\\\\"ok\\\\\\\":true,\\\\\\\"sent\\\\\\\":0,\\\\\\\"results\\\\\\\":[],\\\\\\\"debug\\\\\\\":{\\\\\\\"now\\\\\\\":\\\\\\\"2026-12-17T11:14:26.468Z\\\\\\\",\\\\\\\"window_24h\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-18T10:14:26.468Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-18T12:14:26.468Z\\\\\\\"},\\\\\\\"appts24\\\\\\\":{\\\\\\\"count\\\\\\\":1,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_1h\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-17T11:59:26.468Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-17T12:29:26.468Z\\\\\\\"},\\\\\\\"appts1h\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_thankyou\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-12-17T09:14:26.468Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-12-17T11:14:26.468Z\\\\\\\"},\\\\\\\"thankyou\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null},\\\\\\\"window_reactivation\\\\\\\":{\\\\\\\"from\\\\\\\":\\\\\\\"2026-11-16T18:30:00.000Z\\\\\\\",\\\\\\\"to\\\\\\\":\\\\\\\"2026-11-17T18:29:59.999Z\\\\\\\"},\\\\\\\"reactivation\\\\\\\":{\\\\\\\"count\\\\\\\":0,\\\\\\\"error\\\\\\\":null}}}\\\",\\\"complete\\\":true,\\\"truncated\\\":false,\\\"elapsedMs\\\":23.51333300000988}\"}}]"
+          }
+        },
+        {
+          "ruleId": "dependency",
+          "evidence": {
+            "faulted.appliedFaults": "[]"
+          }
+        }
+      ]
+    }
+  ]
+}

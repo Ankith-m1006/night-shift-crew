@@ -1,0 +1,43 @@
+{
+  "id": "confirm-appointment-http500",
+  "flow": "flows/pronto/confirm-appointment.json",
+  "dependency": "api.telegram.org",
+  "fault": "http500",
+  "expect": {
+    "rules": "no findings from evidence-rules R1 to R9",
+    "recovery": "the same flow succeeds once the dependency is healthy"
+  },
+  "result": "not as expected",
+  "attempts": [
+    {
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R7",
+          "severity": "medium",
+          "claim": "The restored-service run still failed or exhibited an evidenced problem.",
+          "evidence": {
+            "healthy.response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"sent\\\":true}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":606.5152499999999}",
+            "recovery.response": "[{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"sent\\\":true,\\\"email\\\":\\\"skipped: already sent\\\"}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":16.250833000000057}]",
+            "recovery.findings": "[{\"ruleId\":\"R4\",\"severity\":\"high\",\"claim\":\"The successful response is missing a baseline database write.\",\"evidence\":{\"healthy.dbChanges\":\"[{\\\"table\\\":\\\"public.notification_log\\\",\\\"kind\\\":\\\"added\\\",\\\"id\\\":\\\"[\\\\\\\"9f608b88-50fb-459a-836a-dfb34202992f\\\\\\\"]\\\",\\\"hash\\\":\\\"c634303ac84dc2b248f1ddcd2caa8d8b542492506aeb51abb368b28dbb1fe98e\\\",\\\"contentHash\\\":\\\"bc288c7158a87dd2ee64a34cb19c23ea544de2358b8658714f410a529711bf55\\\",\\\"states\\\":[]}]\",\"faulted.dbChanges\":\"[]\",\"faulted.response\":\"{\\\"status\\\":200,\\\"headers\\\":{\\\"content-type\\\":\\\"application/json\\\"},\\\"body\\\":\\\"{\\\\\\\"sent\\\\\\\":true,\\\\\\\"email\\\\\\\":\\\\\\\"skipped: already sent\\\\\\\"}\\\",\\\"complete\\\":true,\\\"truncated\\\":false,\\\"elapsedMs\\\":16.250833000000057}\"}}]"
+          }
+        }
+      ]
+    },
+    {
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R7",
+          "severity": "medium",
+          "claim": "The restored-service run still failed or exhibited an evidenced problem.",
+          "evidence": {
+            "healthy.response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"sent\\\":true}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":449.0621250000004}",
+            "recovery.response": "[{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"sent\\\":true,\\\"email\\\":\\\"skipped: already sent\\\"}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":15.567375000000538}]",
+            "recovery.findings": "[{\"ruleId\":\"R4\",\"severity\":\"high\",\"claim\":\"The successful response is missing a baseline database write.\",\"evidence\":{\"healthy.dbChanges\":\"[{\\\"table\\\":\\\"public.notification_log\\\",\\\"kind\\\":\\\"added\\\",\\\"id\\\":\\\"[\\\\\\\"f52a8ef2-af36-4d9c-8c7b-bbe2f05ce97d\\\\\\\"]\\\",\\\"hash\\\":\\\"81e2af7a4e5a640b9fc09a83d9aef49cf0a3f5cf28b432ceb864f54f9bb0b2af\\\",\\\"contentHash\\\":\\\"8f10cd55f9b349c0bfb50e8d3f7fff67efbce82f1c74282ad740872432e1afab\\\",\\\"states\\\":[]}]\",\"faulted.dbChanges\":\"[]\",\"faulted.response\":\"{\\\"status\\\":200,\\\"headers\\\":{\\\"content-type\\\":\\\"application/json\\\"},\\\"body\\\":\\\"{\\\\\\\"sent\\\\\\\":true,\\\\\\\"email\\\\\\\":\\\\\\\"skipped: already sent\\\\\\\"}\\\",\\\"complete\\\":true,\\\"truncated\\\":false,\\\"elapsedMs\\\":15.567375000000538}\"}}]"
+          }
+        }
+      ]
+    }
+  ]
+}

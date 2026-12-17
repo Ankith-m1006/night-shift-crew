@@ -1,6 +1,6 @@
 # Local request flows
 
-A file in `flows/<target>/` contains an `id`, a `description`, and ordered `steps`. Each step has an HTTP `method`, origin-relative `path`, `headers`, optional `json` or `form` body (not both), and `auth`. `owner` denotes the made-up owner's session; `none` means no owner credentials. Never save actual session headers. The `${NAME}` strings in the hand-authored service headers are placeholders for harness dummy values, not values to send verbatim. No replay command is implemented.
+A file in `flows/<target>/` contains an `id`, a `description`, and ordered `steps`. Each step has an HTTP `method`, origin-relative `path`, `headers`, optional `json` or `form` body (not both), and `auth`. `owner` denotes the made-up owner's session; `none` means no owner credentials. Never save actual session headers. For the two hand-authored Pronto service flows, `service:<ENV_NAME>` tells the [case runner](cases.md) to supply a harness dummy Bearer credential at replay time.
 
 ## Pronto starter requests
 
