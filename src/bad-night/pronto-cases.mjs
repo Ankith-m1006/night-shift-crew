@@ -64,7 +64,7 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
     await mkdir(privateDir, { recursive: true, mode: 0o700 });
     const archiveDir = salon ? join(privateDir, 'salon') : await mkdtemp(join(privateDir, `pronto-${process.pid}-`));
     if (salon) {
-      if (!Number.isSafeInteger(salon.startedAt) || !Number.isInteger(salon.fixture?.dueRecipients) || salon.fixture.dueRecipients < 1 || salon.fixture.dueRecipients > 3 || !Array.isArray(salon.fixture.dueMinutes)) throw stageError('salon fixture');
+      if (!Number.isSafeInteger(salon.startedAt) || !Number.isInteger(salon.fixture?.dueRecipients) || salon.fixture.dueRecipients < 1 || salon.fixture.dueRecipients > 16 || !Array.isArray(salon.fixture.dueMinutes)) throw stageError('salon fixture');
       await mkdir(archiveDir, { recursive: true, mode: 0o700 });
     } else cleanups.push(() => rm(archiveDir, { recursive: true, force: true }));
     stage = 'local backend';

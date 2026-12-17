@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { compareStrings } from '../util/order.mjs';
 
 export const SHORTENED_LABEL = 'SHORTENED TICKS: test, not a real night';
 const channels = ['telegram', 'whatsapp', 'viber', 'email'];
@@ -27,7 +28,7 @@ function mergeTimes(previous, current) {
     if (remaining.get(t)) remaining.set(t, remaining.get(t) - 1);
     else result.push(t);
   }
-  return result.sort();
+  return result.sort(compareStrings);
 }
 
 // Each enrolled client has exactly one confirmed fixture appointment and all
@@ -45,7 +46,7 @@ export function buildLedger({ startedAt, fixture, db, receipts = [], previous = 
     const due = Math.max(startedAt, Date.parse(appointment.starts_at) - 25 * 3600_000);
     if (!Number.isFinite(due) || due > asOf) continue;
     const recipient = `client-${n}`, type = 'reminder_24h';
-    // fixtureRecipientProfiles numbers the owner 1 and the clients 2..4.
+    // fixtureRecipientProfiles numbers the owner first, then each client.
     const digest = createHash('sha256').update(`fixture-recipient:${n + 1}`).digest('hex');
     const own = receipts.filter(r => r.fixtureRecipient === digest && Date.parse(receiptTime(r)) >= due && Date.parse(receiptTime(r)) <= asOf);
     for (const channel of channels) {

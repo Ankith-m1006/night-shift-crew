@@ -12,7 +12,7 @@ const positive = n => Number.isSafeInteger(n) && n > 0;
 export function validateScenario(s) {
   if (s?.flow !== 'flows/pronto/scheduled-notifications.json' || !/^[\w-]+$/.test(s.id ?? '') ||
       !positive(s.durationMinutes) || !positive(s.tickMinutes) || !positive(s.fixture?.dueRecipients) ||
-      s.fixture.dueRecipients > 3 || !Array.isArray(s.fixture.dueMinutes) || s.fixture.dueMinutes.length !== s.fixture.dueRecipients ||
+      s.fixture.dueRecipients > 16 || !Array.isArray(s.fixture.dueMinutes) || s.fixture.dueMinutes.length !== s.fixture.dueRecipients ||
       !s.fixture.dueMinutes.every(n => Number.isInteger(n) && n >= 0 && n < s.durationMinutes) || !Array.isArray(s.outages)) throw Error('Invalid salon scenario');
   let end = 0;
   const ids = new Set();

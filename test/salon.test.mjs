@@ -23,6 +23,15 @@ test('authored half-open windows return to healthy and a tick can straddle the S
   for (const bad of ['0','-1','1.5','abc','Infinity']) assert.throws(() => salonOptions(['--scenario=a',`--tick-seconds=${bad}`]));
 });
 
+test('night reminders cover every outage and at least five distinct healthy ticks', () => {
+  const { dueMinutes } = validateScenario(scenario).fixture;
+  assert.ok(dueMinutes.every(m => m % scenario.tickMinutes === 0));
+  for (const window of scenario.outages) {
+    assert.ok(dueMinutes.filter(m => outageAt(scenario, m) === window).length >= 2, window.id);
+  }
+  assert.ok(new Set(dueMinutes.filter(m => !outageAt(scenario, m))).size >= 5);
+});
+
 function suite(t) {
   const dir = mkdtempSync(join(tmpdir(),'salon-test-'));
   t.after(() => rmSync(dir,{recursive:true,force:true}));
@@ -34,7 +43,7 @@ function suite(t) {
   const h = { setPlan:p => plans.push(p?.fault ?? null), run:f => {
     assert.deepEqual(f,flow); return {response:[{status:200,body:'ok'}],outsideCalls:{edge:[],fake:[]}};
   }, salonEvidence:() => ({db:{'public.appointments':new Map()},edge:[],receipts:[]}), redact:v=>v, quiesce:()=>{}, close:()=>{closed++;} };
-  const execute = extra => runSalon({run,openHarness:({salon})=>{assert.deepEqual(salon.fixture.dueMinutes,[3/60,8/60,16/60]);return h;},now:()=>clock,sleep:ms=>{clock+=ms;},...extra});
+  const execute = extra => runSalon({run,openHarness:({salon})=>{assert.deepEqual(salon.fixture.dueMinutes,scenario.fixture.dueMinutes.map(m => m / scenario.tickMinutes / 60));return h;},now:()=>clock,sleep:ms=>{clock+=ms;},...extra});
   return {run,h,plans,execute,closed:()=>closed, jump:offset=>{clock=start+offset;}};
 }
 

@@ -87,12 +87,13 @@ export async function migrate({ workspace, env }) {
 // Stable fixture IDs allow subsequent smoke runs to refresh these rows without
 // clearing tables or enumerating unrelated auth users.
 const id = n => `97437524-98ac-4bf3-b842-${String(n).padStart(12, '0')}`;
+const clientNumbers = Array.from({ length: 16 }, (_, i) => i + 1);
 const phone = n => `+120255501${String(n).padStart(2, '0')}`;
 const email = name => `${name}@night-shift.test`;
 // Sender-specific aliases for these synthetic, single-notification-per-user
 // flows. All channels map to the same ordinal; fakes record only its digest.
 export function fixtureRecipientProfiles(smtpHost) {
-  const entries = [0, 1, 2, 3]; // owner, then seeded clients
+  const entries = [0, ...clientNumbers]; // owner, then seeded clients
   const profile = (field, addresses) => ({ field, aliases: Object.fromEntries(entries.flatMap(n => addresses(n).map(a => [a, n + 1]))) });
   const mail = profile('to', n => [email(n ? `fixture-client-${n}` : 'fixture-owner')]);
   return {
@@ -156,15 +157,15 @@ export async function seed(options, db = fixtureClient(options)) {
     owner_whatsapp: phone(0), meta_whatsapp_phone_number_id: '9000000000', meta_whatsapp_access_token: dummy('META_WHATSAPP_ACCESS_TOKEN'),
     ...Object.fromEntries(['confirmation', 'reminder', 'thankyou', 'reactivation', 'birthday'].map(k => [`wa_template_${k}`, `fixture_${k}`])), wa_template_language: 'en',
     email_provider: null, smtp_host: 'smtp.night-shift.test', smtp_port: Number(env.SMTP_PORT ?? 587), smtp_user: email('fixture-smtp'), smtp_pass: dummy('SMTP_PASS'), smtp_from: email('fixture-mail'), resend_api_key: dummy('RESEND_API_KEY') });
-  await put('employees', [1, 2].map(n => ({ id: id(10 + n), business_id, name: `Staff ${n}`, email: email(`fixture-staff-${n}`), phone: phone(10 + n) })));
+  await put('employees', clientNumbers.map(n => ({ id: id(10 + n), business_id, name: `Staff ${n}`, email: email(`fixture-staff-${n}`), phone: phone(10 + n) })));
   await put('services', [1, 2].map(n => ({ id: id(20 + n), business_id, name: `Service ${n}`, price: 25, duration_min: 30 })));
-  await put('clients', [1, 2, 3].map(n => ({ id: id(30 + n), business_id, name: `Client ${n}`, email: email(`fixture-client-${n}`), phone: phone(30 + n), whatsapp_number: phone(30 + n), telegram_id: `900000000${n}`, viber_user_id: `fixture-client-viber-${n}` })));
+  await put('clients', clientNumbers.map(n => ({ id: id(30 + n), business_id, name: `Client ${n}`, email: email(`fixture-client-${n}`), phone: phone(30 + n), whatsapp_number: phone(30 + n), telegram_id: `900000000${n}`, viber_user_id: `fixture-client-viber-${n}` })));
   const day = new Date(); day.setUTCHours(10, 0, 0, 0);
-  await put('appointments', [1, 2, 3].map(n => {
+  await put('appointments', clientNumbers.map(n => {
     // Separate times of day too, so a later seed cannot overlap an old fixture slot.
     const start = +day + n * 86400000 + n * 3600000;
     // PostgREST bulk upserts use one column set; omitted statuses become NULL.
-    return { status: 'pending', id: id(40 + n), business_id, client_id: id(30 + n), employee_id: id(11 + (n - 1) % 2), service_id: id(21 + (n - 1) % 2), starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1800000).toISOString(), price: 25 };
+    return { status: 'pending', id: id(40 + n), business_id, client_id: id(30 + n), employee_id: id(10 + n), service_id: id(21 + (n - 1) % 2), starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1800000).toISOString(), price: 25 };
   }));
   return { dummySecrets };
 }
@@ -175,12 +176,16 @@ export async function prepareCaseFixture(options, db = fixtureClient(options)) {
   const { caseStartedAt } = options;
   if (!Number.isSafeInteger(caseStartedAt)) throw Error('Expected a case start time in milliseconds');
   const count = options.fixture === undefined ? 1 : options.fixture?.dueRecipients;
-  if (!Number.isInteger(count) || count < 1 || count > 3) throw Error('Expected dueRecipients between 1 and 3');
-  const start = caseStartedAt + 86_400_000;
+  if (!Number.isInteger(count) || count < 1 || count > clientNumbers.length) throw Error(`Expected dueRecipients between 1 and ${clientNumbers.length}`);
+  const offsets = options.fixture?.dueMinutes;
+  if (offsets !== undefined && (!Array.isArray(offsets) || offsets.length !== count ||
+    Array.from(offsets).some(m => !Number.isFinite(m) || m < 0 || !Number.isFinite(new Date(caseStartedAt + 90_000_000 + Math.round(m * 60000) + 1_800_000).getTime()))))
+    throw Error('Expected one nonnegative dueMinutes offset per recipient');
   const business_id = id(2);
-  // One staff member per simultaneous appointment avoids double booking.
-  if (count === 3) await upsertFixture(db, 'employees', { id: id(13), business_id, name: 'Staff 3', email: email('fixture-staff-3'), phone: phone(13) });
   for (let n = 1; n <= count; n++) {
+    // The pinned reminder query selects starts_at between now+23h and now+25h.
+    // A scheduled salon reminder first enters that window exactly at its due time.
+    const start = caseStartedAt + (offsets ? 90_000_000 + Math.round(offsets[n - 1] * 60000) : 86_400_000);
     const ref = id(40 + n);
     await upsertFixture(db, 'appointments', { id: ref, business_id, client_id: id(30 + n), employee_id: id(10 + n),
       service_id: id(21), status: 'confirmed', starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1_800_000).toISOString(), price: 25 });

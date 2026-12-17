@@ -44,7 +44,7 @@ test('dueRecipients prepares distinct seeded clients and clears only their remin
   await seed({ env: {} }, db);
   const clients = puts.find(([table]) => table === 'clients')[1];
   const profiles = fixtureRecipientProfiles('smtp.test');
-  for (const count of [2, 3]) {
+  for (const count of [2, 3, 16]) {
     let healthy;
     for (let phase = 0; phase < 2; phase++) {
       puts.length = deletes.length = 0;
@@ -69,7 +69,7 @@ test('dueRecipients prepares distinct seeded clients and clears only their remin
       else assert.deepEqual(rows, healthy);
     }
   }
-  for (const dueRecipients of [0, 1.5, 4, '2']) {
+  for (const dueRecipients of [0, 1.5, 17, '2']) {
     await assert.rejects(prepareCaseFixture({ caseStartedAt, fixture: { dueRecipients } }, db), /dueRecipients/);
   }
 });
