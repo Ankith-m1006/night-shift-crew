@@ -1,0 +1,7 @@
+Follow-up to brief 022, tightening it. Do not run real cases or rejudges.
+1. Part e: do not exclude all loopback traffic. Exclude only the app's own configured local backend (exact host and port taken from the harness env, for example the database API's host:port). Every other call, outside services included, counts. Record the excluded backend calls' differences in proof.json and FIX-REPORT.md as information ("backend writes differ: original N, fixed M"), so they are visible, not hidden. DNS lines are recorded but not counted.
+2. Part e's fake-service key must include the recipient hash, so a changed recipient fails part e. Tests: an extra, a missing or a duplicated outside send fails e; a changed recipient fails e; only different backend writes pass e, with the difference reported.
+3. R6: a response counts as admitting a partial failure only if it names or counts the failed deliveries (for example a list of failed channels, or a failed count above zero), or carries a 4xx or 5xx together with such detail. A bare 4xx or 5xx with no detail, or any 2xx, does not count. Update the dated note in docs/cases.md and the tests to match.
+4. Test data, committed before any run: cases/pronto/scheduled-two-recipients-refused.json, the same as scheduled-two-recipients-telegram-down.json but with fault "refused".
+5. The case report should keep, for each outside send in each phase, its start time relative to the start of the phase, so a stall can be located.
+Run the tests that work inside your sandbox (skip test/isolation.test.mjs). Do not touch README.md or runs/.
