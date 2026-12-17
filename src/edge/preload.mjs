@@ -2,6 +2,7 @@ import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { installDns } from './dns.mjs';
 import { installSockets } from './sockets.mjs';
 import { installHttp } from './node-http.mjs';
 import { installFetch } from './fetch.mjs';
@@ -9,6 +10,8 @@ import { installFetch } from './fetch.mjs';
 const { NIGHT_SHIFT_CALL_LOG: log, NIGHT_SHIFT_FAULT_PLAN: file } = process.env;
 const none = { allowHosts: [], redirects: {}, rules: [] };
 let revision, plan = none, counts = new Map();
+
+const resolvedPeers = new Map();
 
 function currentPlan() {
   if (!file) return none;
@@ -19,11 +22,13 @@ function currentPlan() {
       plan = JSON.parse(readFileSync(file, 'utf8'));
       revision = version;
       counts.clear();
+      resolvedPeers.clear();
     }
     return plan ?? none;
   } catch {
     // Missing, partial and unreadable plans must never enable a real call.
     revision = undefined;
+    resolvedPeers.clear();
     return none;
   }
 }
@@ -64,8 +69,36 @@ function decision(fields, rule) {
   } };
 }
 
+function answerDns(name, family) {
+  const host = String(name).toLowerCase(), redirects = currentPlan().redirects ?? {};
+  const address = family === 6 ? '::1' : '127.0.0.1';
+  const local = loopback(host);
+  const ports = Object.keys(redirects).flatMap(key => {
+    const match = /^(.+):(\d+)$/.exec(key);
+    return match?.[1] === host ? [Number(match[2])] : [];
+  });
+  const allowed = local || Object.hasOwn(redirects, host) || ports.length;
+  decision({ protocol: 'dns', host }, { fault: allowed ? null : 'blocked' })
+    .finish({ errorCode: allowed ? null : 'ENOTFOUND' });
+  if (!allowed) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND', hostname: host });
+  const ip = local && host !== 'localhost' ? local.replace(/[\[\]]/g, '') : address;
+  for (const port of ports) {
+    const key = `${ip}:${port}`;
+    // A numeric dial carries no hostname. Never guess between two resolved peers.
+    if (!resolvedPeers.has(key)) resolvedPeers.set(key, host);
+    else if (resolvedPeers.get(key) !== host) resolvedPeers.set(key, null);
+  }
+  return ip;
+}
+
 function beginSocket(host, port, protocol, isPipe) {
   const plan = currentPlan();
+  const peer = `${host}:${port}`;
+  if (resolvedPeers.has(peer)) {
+    const original = resolvedPeers.get(peer);
+    if (!original) return decision({ protocol, host, port }, { fault: 'blocked' });
+    host = original;
+  }
   const key = `${host === '::1' ? '[::1]' : host}:${port}`;
   let ip = loopback(host), targetPort = port;
   if (Object.hasOwn(plan.redirects ?? {}, key)) {
@@ -99,6 +132,7 @@ function begin(url, method) {
 }
 
 if (file || log) {
+  installDns(answerDns);
   installSockets(beginSocket);
   installHttp(begin);
   installFetch();

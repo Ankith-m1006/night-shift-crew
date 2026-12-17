@@ -88,6 +88,7 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 012 Fix-and-prove step (Fixer + Judge v2). Tirion's session ended on a permission request before its own real run; Claude Code ran the tests and the real fix command | `docs/build-log/012-fixer-judge-v2.prompt.md` | Tirion |
 | 012b Seed conflict between sessions fixed; replay-only command | `docs/build-log/012b-replay-only.prompt.md` | Tirion |
 | 013 Hardening: per-case reseed, resume, signals and port cleanup, DB timeouts, keep-awake, multi-pass; fallback-aware rules; neutral fake replies | `docs/build-log/013-hardening.prompt.md` | Tirion |
+| 021 DNS answers for redirected hosts, so the fake SMTP is reachable (no email was delivered in any earlier run) | `docs/build-log/021-dns-redirect.prompt.md` | Tirion |
 | 020 Delivery expectations during a fault (other destinations, every recipient), two-recipient fixture, two case files | `docs/build-log/020-delivery-expectations.prompt.md` | Tirion |
 | 019 Judge replays every fault kind and compares fault-time deliveries with the original; `rejudge` | `docs/build-log/019-judge-all-faults.prompt.md` | Tirion |
 | 018 Reminder retry case files (test data) | `docs/build-log/018-reminder-retry-cases.prompt.md` | Tirion |
