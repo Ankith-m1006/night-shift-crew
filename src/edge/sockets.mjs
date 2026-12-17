@@ -39,7 +39,6 @@ export function installSockets(begin) {
     // transport until allowed. close cancels even a still-pending slow dial.
     this.connecting = true;
     if (d.fault === 'timeout') {
-      d.finish({ errorCode: 'ETIMEDOUT' });
       timer = setInterval(() => {}, 2 ** 30);
     } else if (d.fault === 'slow') {
       timer = setTimeout(() => {

@@ -38,7 +38,7 @@ export function registerSmtpTest() {
     const dir = await mkdtemp(join(tmpdir(), 'night-smtp-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const logFile = join(dir, 'received.jsonl');
-    const fake = await startFakeSmtp({ port: 0, logFile });
+    const fake = await startFakeSmtp({ port: 0, logFile, originalHost: 'smtp.invalid' });
     t.after(() => fake.close());
     const plan = join(dir, 'plan.json');
     const edgeLog = join(dir, 'edge.jsonl');
@@ -51,7 +51,7 @@ export function registerSmtpTest() {
     const row = JSON.parse(await readFile(logFile, 'utf8'));
     assert.ok(Number.isFinite(Date.parse(row.timestamp)));
     assert.deepEqual(row, {
-      timestamp: row.timestamp, recipientCount: 2, bodySize: Buffer.byteLength(body),
+      timestamp: row.timestamp, channel: 'smtp', originalHost: 'smtp.invalid', recipientCount: 2, bodySize: Buffer.byteLength(body),
       bodySha256: createHash('sha256').update(body).digest('hex'),
     });
     assert.deepEqual(fake.calls(), [row]);

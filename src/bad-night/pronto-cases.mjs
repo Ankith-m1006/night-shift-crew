@@ -89,7 +89,7 @@ export async function openHarness({ runDir, config, cases }) {
     const fakeServiceLog = join(root, 'fake.jsonl');
     const http = await startFakeServices({ logFile: fakeServiceLog, recordBodies: true });
     cleanups.push(http.close);
-    const smtp = await startFakeSmtp({ logFile: fakeServiceLog });
+    const smtp = await startFakeSmtp({ logFile: fakeServiceLog, originalHost: smtpHost });
     cleanups.push(smtp.close);
     const planPath = join(root, 'plan.json'), callLog = join(workspace, '.night-shift-calls.jsonl');
     const healthy = buildPlan({ staticMap, httpUrl: http.url, fakeSmtpPort: smtp.port, smtpHost, smtpPort });

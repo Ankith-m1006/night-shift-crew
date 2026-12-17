@@ -1,3 +1,4 @@
+import { changes } from './observe.mjs';
 import { compareStrings } from '../util/order.mjs';
 import { isDeepStrictEqual as equal } from 'node:util';
 
@@ -5,12 +6,12 @@ const ok = status => status >= 200 && status < 300;
 const write = c => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.method);
 const key = c => JSON.stringify([c.originalHost ?? c.host, c.method, c.path]);
 const problem = /\b(errors?|failed|not[ _-]sent|retry|pending)\b/i;
-function admits(body) {
+function admits(body, pattern = problem) {
   function inspect(v) {
-    if (typeof v === 'string') return problem.test(v);
-    return v && typeof v === 'object' && Object.entries(v).some(([k, x]) => (problem.test(k) && !!x) || inspect(x));
+    if (typeof v === 'string') return pattern.test(v);
+    return v && typeof v === 'object' && Object.entries(v).some(([k, x]) => (pattern.test(k) && !!x) || inspect(x));
   }
-  try { return !!inspect(JSON.parse(body)); } catch { return problem.test(body); }
+  try { return !!inspect(JSON.parse(body)); } catch { return pattern.test(body); }
 }
 function success(r, redirects = false) {
   return r?.complete && !r.truncated && !admits(r.body) && (ok(r.status) || (redirects && [301,302,303,307,308].includes(r.status) && /\/(success|complete|confirmation)\/?(?:[?#].*)?$/i.test(r.headers.location ?? '')));
@@ -37,8 +38,35 @@ function stackFrame(body) {
   }
 }
 
-// Notes are diagnostics on the returned array, not findings. Observations must
-// describe isolated executions of the same flow from comparable starting state.
+const writes = o => o.dbChanges.filter(d => d.kind !== 'removed');
+const unit = d => JSON.stringify([d.table,d.kind,d.kind === 'changed' ? d.id : null]);
+const outstanding = (expected, done, by) => {
+  const completed = groups(done, by);
+  return [...groups(expected, by)].flatMap(([k, rows]) => rows.slice(completed.get(k)?.length ?? 0));
+};
+
+// Recovery starts from faulted state. Fold both deltas by row identity so an
+// insert followed by an update counts as one insert, not two completed writes.
+function netWrites(faulted, recovery) {
+  if (faulted.dbBefore && recovery.dbAfter) return writes({ dbChanges: changes(faulted.dbBefore, recovery.dbAfter) });
+  const rows = new Map();
+  for (const d of [...faulted.dbChanges, ...recovery.dbChanges]) {
+    const id = JSON.stringify([d.table, d.id]);
+    const previous = rows.get(id)?.kind;
+    if (previous === 'added' && d.kind === 'removed') rows.delete(id);
+    else rows.set(id, { ...d, kind: previous === 'added' ? 'added' : previous === 'removed' && d.kind === 'added' ? 'changed' : d.kind });
+  }
+  return [...rows.values()].filter(d => d.kind !== 'removed');
+}
+
+// Count accepted sends at each destination, not attempts or payload hashes:
+// retries can regenerate message IDs, timestamps and signatures.
+const smtp = c => c.channel === 'smtp' || c.recipientCount != null;
+const sends = o => o.outsideCalls.fake.filter(c => smtp(c) || write(c));
+const destination = c => JSON.stringify([smtp(c) ? 'smtp' : 'http', c.originalHost ?? c.host, c.method, c.path]);
+
+// Healthy and faulted runs start from comparable state. Only recovery reuses
+// the faulted database. Notes are diagnostics on the array, not findings.
 export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
   const findings = [], notes = [];
   Object.defineProperty(findings, 'notes', { value: notes });
@@ -63,8 +91,6 @@ export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
   if (claimed && missed) add('R3','high','The flow claimed success without delivering its baseline outside write.', proof());
   else if (claimed && f.outsideCalls.edge.some(failed)) notes.push('Outside failure could not be tied to an undelivered required write.');
 
-  const writes = o => o.dbChanges.filter(d => d.kind !== 'removed');
-  const unit = d => JSON.stringify([d.table,d.kind,d.kind === 'changed' ? d.id : null]);
   const actual = groups(writes(f), unit);
   let missing = false, shared = false;
   for (const [k, rows] of groups(writes(h), unit)) {
@@ -87,9 +113,21 @@ export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
     }
   }
   if (recovery && baseline) {
-    const repeat = evaluate({ healthy: h, faulted: recovery, fault });
-    const bad = recovery.response.some(r => r.status >= 400 || admits(r.body));
-    if (bad || repeat.length) add('R7','medium','The restored-service run still failed or exhibited an evidenced problem.', { 'healthy.response': hr, 'recovery.response': recovery.response, 'recovery.findings': repeat });
+    const dbDone = netWrites(f, recovery);
+    const notPending = d => !d.states.some(s => /^(pending|failed)$/i.test(s));
+    const missingRows = outstanding(writes(h), dbDone, unit).length > 0 ||
+      outstanding(writes(h).filter(notPending), dbDone.filter(notPending), unit).length > 0;
+    const owedSends = outstanding(sends(h), [...sends(f), ...sends(recovery)], destination);
+    const responseProof = { 'recovery.response': recovery.response };
+    const rowProof = { ...dbProof, 'recovery.dbChanges': recovery.dbChanges };
+    if (missingRows && recovery.response.length === h.response.length && successfulFlow(recovery) && ok(recovery.response.at(-1).status))
+      add('R4','high','Recovery claimed success with a baseline database write still outstanding.', { ...rowProof, ...responseProof });
+    const pending = recovery.response.some(r => r.complete && !r.truncated && admits(r.body, /\b(pending|retry)\b/i));
+    if (!pending && (missingRows || owedSends.length)) add('R7','medium','Baseline work was still outstanding after recovery.', {
+      ...responseProof, ...(missingRows ? rowProof : {}), ...(owedSends.length ? {
+        'healthy.outsideCalls.fake': h.outsideCalls.fake, 'faulted.outsideCalls.fake': f.outsideCalls.fake, 'recovery.outsideCalls.fake': recovery.outsideCalls.fake,
+      } : {}),
+    });
   }
   const patterns = [/(?:\/(?:Users|home|srv|var\/www|opt|app)\/|[A-Z]:\\Users\\)[^\s"<>]+/i, /\b(?:AKIA[A-Z0-9]{16}|ghp_[A-Za-z0-9]{36}|sk_live_[A-Za-z0-9]{16,})\b/];
   f.response.forEach((r,i) => {

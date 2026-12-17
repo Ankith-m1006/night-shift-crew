@@ -1,5 +1,6 @@
 import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
+import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { installSockets } from './sockets.mjs';
 import { installHttp } from './node-http.mjs';
@@ -53,12 +54,13 @@ function matchRule(plan, host, port, method, path) {
 function decision(fields, rule) {
   const start = performance.now(), timestamp = new Date().toISOString();
   const { fault, id: ruleId = null, delayMs = 0 } = rule;
+  const common = { timestamp, ...fields, faultApplied: fault !== null, fault, ruleId, callId: randomUUID() };
+  if (log && common.faultApplied) appendFileSync(log, JSON.stringify({ ...common, phase: 'started' }) + '\n');
   let logged = false;
   return { fault, delayMs, finish(outcome) {
     if (logged || !log) return;
     logged = true;
-    appendFileSync(log, JSON.stringify({ timestamp, ...fields, ...outcome,
-      durationMs: performance.now() - start, faultApplied: fault !== null, fault, ruleId }) + '\n');
+    appendFileSync(log, JSON.stringify({ ...common, phase: 'finished', ...outcome, durationMs: performance.now() - start }) + '\n');
   } };
 }
 

@@ -17,7 +17,9 @@ function suite(t, { replies, cases = [c], stop, openHarness } = {}) {
       calls.push('run');
       const [status, body = 'ok', applied = true] = replies[index++];
       return { response: [{ status, body, headers: {}, complete: true }], dbChanges: [], serverLog: { alive: true, lines: [] }, elapsedMs: 10, flowTimeoutMs: 1000,
-        outsideCalls: { edge: [{ host: c.dependency, method: 'GET', fault: plan?.fault, faultApplied: !!plan && applied }], fake: [] } };
+        appliedFaults: plan && applied ? [[c.dependency, plan.fault]] : [],
+        outsideCalls: { edge: [{ host: c.dependency, method: 'GET', path: '/test-sensitive', fault: plan?.fault, faultApplied: !!plan && applied }],
+          fake: plan ? [] : [{ originalHost: c.dependency, method: 'GET', path: '/test-sensitive', bodySha256: 'hash' }] } };
     } };
   return { execute: () => runCases({ cases, run, openHarness: openHarness ?? (() => harness) }), calls, log, read: () => JSON.parse(readFileSync(join(dir, 'cases', 'notify.json'))) };
 }
@@ -25,7 +27,7 @@ test('setup report uses only the sanitized diagnostic', async t => {
   const safeMessage = 'Fixture upsert failed for appointments: [redacted]';
   const s = suite(t, { openHarness() { throw Object.assign(Error('test-sensitive'), { stage: 'seed', safeMessage }); } });
   await s.execute();
-  assert.deepEqual(s.read().attempts, [{ phase: 'setup', stage: 'seed', result: 'could not run healthy', message: safeMessage }]);
+  assert.deepEqual(s.read().attempts, [{ evidence: {}, phase: 'setup', stage: 'seed', result: 'could not run healthy', message: safeMessage }]);
 });
 const good = [[200], [502, 'failed'], [200]];
 test('each repeat restores baseline and fault state but preserves faulted DB for recovery', async t => {
@@ -33,6 +35,16 @@ test('each repeat restores baseline and fault state but preserves faulted DB for
   const [row] = await s.execute();
   assert.equal(row.result, 'as expected');
   assert.deepEqual(s.read().attempts, row.attempts);
+  for (const { evidence } of s.read().attempts) {
+    assert.deepEqual(Object.keys(evidence), ['healthy', 'faulted', 'recovery']);
+    for (const [phase, { hosts, fake, edge }] of Object.entries(evidence)) {
+      assert.deepEqual(hosts, [c.dependency]);
+      assert.deepEqual(fake, phase === 'faulted' ? [] : [{ host: c.dependency, channel: 'http', method: 'GET', path: '/[removed]', bodySha256: 'hash' }]);
+      assert.equal(edge.length, 1);
+      assert.equal(edge[0].faultApplied, phase === 'faulted');
+      assert.equal(edge[0].path, '/[removed]');
+    }
+  }
   assert.deepEqual(s.log, [['case.result', { id: c.id, result: row.result }]]);
   const round = ['healthy','restore','run','restore','http500','run','healthy','run'];
   assert.deepEqual(s.calls, [...round, ...round, 'close']);
@@ -42,8 +54,8 @@ test('stable violations retain rule IDs and quoted evidence', async t => {
   const [row] = await suite(t, { replies: [...bad, ...bad] }).execute();
   assert.equal(row.result, 'not as expected');
   const findings = row.attempts[0].findings;
-  assert.deepEqual(findings.map(f => f.ruleId), ['R7', 'R8', 'maxStatus']);
-  assert.equal(findings[1].evidence['faulted.response[0].body (excerpt)'], '"at handler ([removed].js:1:2)"');
+  assert.deepEqual(findings.map(f => f.ruleId), ['R8', 'maxStatus', 'recovery']);
+  assert.equal(findings[0].evidence['faulted.response[0].body (excerpt)'], '"at handler ([removed].js:1:2)"');
 });
 test('repeat must confirm the same checks, not just the same broad label', async t => {
   const [row] = await suite(t, { replies: [[200], [504], [200], [200], [502, 'failed', false], [200]] }).execute();

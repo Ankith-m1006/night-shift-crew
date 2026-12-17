@@ -45,7 +45,7 @@ export async function startFakeServices({ port = 0, logFile, recordBodies = fals
   };
 }
 
-export async function startFakeSmtp({ port = 0, logFile } = {}) {
+export async function startFakeSmtp({ port = 0, logFile, originalHost = null } = {}) {
   const calls = [];
   const sockets = new Set();
   const server = createTcpServer(socket => {
@@ -78,7 +78,7 @@ export async function startFakeSmtp({ port = 0, logFile } = {}) {
             bodySize += line.length + 2;
             continue;
           }
-          const entry = { timestamp: new Date().toISOString(), recipientCount, bodySize, bodySha256: hash.digest("hex") };
+          const entry = { timestamp: new Date().toISOString(), channel: 'smtp', originalHost, recipientCount, bodySize, bodySha256: hash.digest("hex") };
           try {
             if (logFile) appendFileSync(logFile, JSON.stringify(entry) + "\n");
             calls.push(entry);

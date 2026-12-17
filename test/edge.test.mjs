@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { observe } from '../src/judge/observe.mjs';
 import { startFakeServices } from '../src/edge/fake-services.mjs';
 import { healthyPlan, oneRulePlan, writePlan } from '../src/edge/plan.mjs';
 
@@ -107,6 +108,7 @@ async function fixture(t, rule, { recordBodies = false, enabled = true, allowHos
 
 const ruleFor = fault => ({ id: `test-${fault}`, match: { host, method: 'POST', pathPrefix: '/items' }, fault });
 const readLines = async path => (await readFile(path, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+const finished = rows => rows.filter(row => row.phase === 'finished');
 function assertPrivate(data) {
   assert.doesNotMatch(JSON.stringify(data), /PRIVATE_HEADER|PRIVATE_BODY|PRIVATE_QUERY/);
 }
@@ -189,8 +191,11 @@ for (const fault of ['timeout', 'slow', 'http500', 'refused', 'bad_json', 'empty
     }
     assert.equal(fake.calls().length, fault === 'slow' ? 2 : 0);
     const lines = await readLines(log);
-    assert.equal(lines.length, 2);
-    for (const row of lines) {
+    assert.deepEqual(lines.map(row => row.phase), ['started', 'finished', 'started', 'finished']);
+    assert.equal(lines[0].callId, lines[1].callId);
+    assert.equal(lines[2].callId, lines[3].callId);
+    assert.notEqual(lines[0].callId, lines[2].callId);
+    for (const row of finished(lines)) {
       assert.equal(row.fault, fault);
       assert.equal(row.faultApplied, true);
       assert.equal(row.ruleId, rule.id);
@@ -201,12 +206,27 @@ for (const fault of ['timeout', 'slow', 'http500', 'refused', 'bad_json', 'empty
   });
 }
 
+run('observation records an applied timeout before the downstream call finishes', async t => {
+  const { call, log } = await fixture(t, ruleFor('timeout'));
+  // Warm the child before the timed flow. Its downstream request gets no abort signal.
+  await call('request', { method: 'GET' });
+  const server = createServer(() => { call('fetch').catch(() => {}); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const obs = await observe({ baseURL: `http://127.0.0.1:${server.address().port}`, requests: [{ path: '/' }],
+    dbSnapshot: () => ({}), callLog: log, fakeServiceLog: () => [], flowTimeoutMs: 350 });
+  assert.equal(obs.response[0].complete, false);
+  assert.deepEqual(obs.appliedFaults, [[host, 'timeout']]);
+  assert.deepEqual(obs.outsideCalls.edge.map(row => row.phase), ['started']);
+});
+
 run('timeout remains abortable while a streaming upload is still open', async t => {
   const { call, fake, log } = await fixture(t, ruleFor('timeout'));
   const r = await call('stream-fetch', { abortMs: 300 });
   assert.match(JSON.stringify(r.error), /AbortError|ABORT_ERR|ETIMEDOUT/);
   assert.equal(fake.calls().length, 0);
-  const [row] = await readLines(log);
+  const [row] = finished(await readLines(log));
   assert.equal(row.bodySize, 1);
   assert.equal(row.fault, 'timeout');
 });
@@ -222,7 +242,7 @@ run('unlisted hosts are refused without contacting the listener', async t => {
     assert.ok(outside.error?.includes('ECONNREFUSED'));
   }
   assert.deepEqual(fake.calls(), []);
-  const lines = await readLines(log);
+  const lines = finished(await readLines(log));
   assert.equal(lines.length, 4);
   for (const row of lines) {
     assert.equal(row.fault, 'blocked');
@@ -239,7 +259,7 @@ run('fetch rechecks the destination of a Location redirect', async t => {
   const r = await call('fetch', { url: `http://localhost:${server.address().port}/`, method: 'GET' });
   assert.ok(r.error?.includes('ECONNREFUSED'));
   assert.deepEqual(fake.calls(), []);
-  assert.deepEqual((await readLines(log)).map(row => row.fault), [null, 'blocked']);
+  assert.deepEqual(finished(await readLines(log)).map(row => row.fault), [null, 'blocked']);
 });
 
 run('plan reload scopes matching-call counters and restores healthy behaviour', async t => {
@@ -290,7 +310,7 @@ run('all socket factories refuse outside hosts without DNS, even if HTTP allows 
     const result = await call(client, { url: `tcp://${host}:2525` });
     assert.ok(result.error?.includes('ECONNREFUSED'), JSON.stringify(result));
   }
-  const rows = await readLines(log);
+  const rows = finished(await readLines(log));
   assert.deepEqual(rows.map(r => r.protocol), ['tcp:', 'tcp:', 'tcp:', 'tls:']);
   for (const r of rows) assert.deepEqual([r.host, r.port, r.fault, r.errorCode], [host, 2525, 'blocked', 'ECONNREFUSED']);
 });
@@ -317,7 +337,7 @@ run('loopback sockets apply only matching TCP faults and never dial for timeout/
     else assert.ok(r.error?.includes(fault === 'reset' ? 'ECONNRESET' : 'ECONNREFUSED'));
     assert.equal(accepts, fault === 'slow' ? 4 : 3);
   }
-  const rows = await readLines(log);
+  const rows = finished(await readLines(log));
   assert.deepEqual(rows.map(r => r.fault), [null, null, null, 'timeout', 'refused', 'reset', 'slow']);
   assert.ok(rows.slice(3).every(r => r.ruleId === rule.id));
 });

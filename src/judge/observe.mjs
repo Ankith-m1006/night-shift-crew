@@ -88,6 +88,14 @@ export async function observe({ baseURL, requests, dbSnapshot, callLog, fakeServ
   serverLog.alive = appProcess ? appProcess.exitCode === null && appProcess.signalCode === null : null;
   const dbAfter = snapshot(await dbSnapshot());
   const [edge, fake] = await Promise.all([lines(callLog), lines(fakeServiceLog)]);
+  // One call per observation, even if its finish arrives in a later flow.
+  const previous = new Set(edgeStart.filter(row => row.phase === 'started').map(row => row.callId));
+  const calls = new Map();
+  for (const row of edge.slice(edgeStart.length)) {
+    if (!previous.has(row.callId)) calls.set(row.callId ?? Symbol(), row);
+  }
+  const observed = [...calls.values()];
   return { response, elapsedMs, flowTimeoutMs, dbBefore, dbAfter, dbChanges: changes(dbBefore, dbAfter), serverLog,
-    outsideCalls: { edge: edge.slice(edgeStart.length), fake: fake.slice(fakeStart.length) } };
+    appliedFaults: observed.filter(row => row.faultApplied).map(row => [row.host, row.fault]),
+    outsideCalls: { edge: observed, fake: fake.slice(fakeStart.length) } };
 }

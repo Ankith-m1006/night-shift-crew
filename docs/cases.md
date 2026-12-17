@@ -1,5 +1,7 @@
 # Local resilience cases
 
+17 Dec 2026: R4 and R7 changed to judge recovery against work still owed, after run eb79586f showed them flagging correct deduplication. That run is kept unedited.
+
 A case is one JSON object at `cases/<target>/<name>.json`. Write the expectation before running it. Each case names exactly one known fake host and one fault; hosts, flows and faults are not discovered at runtime. For example:
 
 ```json
@@ -22,4 +24,4 @@ Pronto case steps use `auth: "service:INTERNAL_API_SECRET"` for the confirmation
 
 Both cases for each route target Telegram, not the local Supabase reads preceding it. For scheduled notifications a linked client must have a reminder due; a healthy HTTP 200 with no call to Telegram does not exercise the case.
 
-Run `node bin/bad-night.mjs cases --dir=cases/pronto` (or add `--only=confirm-appointment-http500`). The runner processes filenames in lexical order, comparing a healthy pass, a faulted pass from restored state, and recovery on that same state. A second clean trial checks stability. See `runs/<id>/cases/<caseId>.json` for the evidence behind the label.
+Run `node bin/bad-night.mjs cases --dir=cases/pronto` (or add `--only=confirm-appointment-http500`). The runner processes filenames in lexical order, comparing a healthy pass, a faulted pass from restored state, and recovery on that same state. A second clean trial checks stability. See `runs/<id>/cases/<caseId>.json` for the evidence behind the label. Each attempt’s `evidence` lists hosts, fake-service receipts and edge calls for every observed phase. An edge call without a matching receipt shows an attempt, not delivery; an absent phase means there was no observation.

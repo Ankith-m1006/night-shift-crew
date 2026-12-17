@@ -16,6 +16,21 @@ import { createServer } from 'node:http';
 const notes = new Map();
 process.on('message', msg => { if (msg === 'reset') notes.clear(); process.send({notes:[...notes.values()]}); });
 createServer(async (req,res) => {
+  if (req.url.startsWith('/dedup') || req.url === '/lost') {
+    for (const [id, host] of [[1,'archive.invalid'],[2,'notify.invalid']]) {
+      if (notes.get(id)?.status === 'sent') continue;
+      const row = {id,status:'pending'}; notes.set(id,row);
+      try {
+        const result = await fetch('http://'+host+'/event',{method:'POST',body:'hello'});
+        if (!result.ok) throw Error('send failed');
+        row.status = 'sent';
+      } catch {
+        if (req.url === '/lost') row.status = 'sent';
+        res.writeHead(503).end('pending'); return;
+      }
+    }
+    res.end('done'); return;
+  }
   const broken = req.url === '/broken';
   const retry = notes.has(1);
   const row = {id:1, text:'hello', status:broken?'sent':'pending'};
@@ -39,7 +54,7 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
   const dir = await mkdtemp(join(tmpdir(),'judge-')); t.after(() => rm(dir,{recursive:true,force:true}));
   const callLog = join(dir,'edge'), fakeServiceLog = join(dir,'received'), plan = join(dir,'plan');
   const fake = await startFakeServices({port:0,logFile:fakeServiceLog,recordBodies:true}); t.after(() => fake.close());
-  const options = {redirects:{'notify.invalid':fake.url}};
+  const options = {redirects:{'notify.invalid':fake.url,'archive.invalid':fake.url}};
   const install = mode => writePlan(plan,mode ? oneRulePlan({id:mode,match:{host:'notify.invalid'},fault:mode},options) : healthyPlan(options));
   await install(null);
   const preload = fileURLToPath(new URL('../src/edge/preload.mjs',import.meta.url));
@@ -47,6 +62,24 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
   const exit = once(child,'exit'); t.after(async () => { child.kill(); await exit; });
   const [port] = await Promise.race([once(child,'message'),exit.then(() => { throw Error('app exited'); })]);
   const rpc = async msg => { const reply = once(child,'message'); child.send(msg); return (await reply)[0]; };
+  for (const handler of ['dedup','lost']) {
+    const run = () => observe({baseURL:`http://127.0.0.1:${port}`,requests:[{path:`/${handler}`,method:'POST'}],dbSnapshot:() => rpc('snapshot'),callLog,fakeServiceLog,appProcess:child});
+    await install(null); await rpc('reset'); const healthy = await run();
+    await install('http500'); await rpc('reset'); const faulted = await run();
+    await install(null); const recovery = await run(); // do not reset the database
+    const phases = {healthy,faulted,recovery};
+    const hosts = o => o.outsideCalls.fake.map(c => c.originalHost);
+    assert.deepEqual(hosts(healthy),['archive.invalid','notify.invalid']);
+    assert.deepEqual(hosts(faulted),['archive.invalid']);
+    assert.deepEqual(hosts(recovery),handler === 'lost' ? [] : ['notify.invalid']);
+    const findings = evaluate({...phases, fault:{host:'notify.invalid'}});
+    assert.deepEqual(findings.map(f => f.ruleId), handler === 'lost' ? ['R7'] : []);
+    if (handler === 'lost') {
+      for (const [name,o] of Object.entries(phases))
+        assert.deepEqual(JSON.parse(findings[0].evidence[`${name}.outsideCalls.fake`]),o.outsideCalls.fake);
+      assert.deepEqual(JSON.parse(findings[0].evidence['recovery.response']),recovery.response);
+    }
+  }
   for (const handler of ['correct','broken']) {
     const run = () => observe({baseURL:`http://127.0.0.1:${port}`,requests:[{path:`/${handler}`,method:'POST'}],dbSnapshot:() => rpc('snapshot'),callLog,fakeServiceLog,appProcess:child,flowTimeoutMs:750});
     await install(null); await rpc('reset'); const healthy = await run();
@@ -64,11 +97,32 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
         await install(null); const recovery = await run();
         const retry = evaluate({healthy,faulted,recovery,fault});
         assert.ok(retry.some(f => f.ruleId === 'R5' && f.evidence['recovery.outsideCalls.fake']));
-        assert.ok(retry.some(f => f.ruleId === 'R7'));
+        assert.ok(!retry.some(f => f.ruleId === 'R7')); // duplicate delivery is R5, not still owed
         for (const f of retry) { assert.ok(Object.keys(f.evidence).length); for (const v of Object.values(f.evidence)) JSON.parse(v); }
       }
     }
   }
+});
+
+test('R4 and R7 distinguish a carried pending row, an admitted delay and a completed update', () => {
+  const empty = snapshot({jobs:[]});
+  const state = status => snapshot({jobs:[{id:1,status}]});
+  const phase = (dbBefore,dbAfter,body) => ({dbBefore,dbAfter,dbChanges:changes(dbBefore,dbAfter),outsideCalls:{edge:[],fake:[]},response:[{complete:true,status:200,body}],serverLog:{lines:[]}});
+  const healthy = phase(empty,state('sent'),'done'), faulted = phase(empty,state('pending'),'pending');
+  const ids = recovery => evaluate({healthy,faulted,recovery}).map(f => f.ruleId);
+  assert.deepEqual(ids(phase(state('pending'),state('pending'),'done')),['R4','R7']);
+  assert.deepEqual(ids(phase(state('pending'),state('pending'),'{"pending":true}')),[]);
+  assert.deepEqual(ids(phase(state('pending'),state('sent'),'done')),[]);
+});
+
+test('recovery receipts cannot substitute a different host or channel for an owed SMTP send', () => {
+  const phase = fake => ({response:[{complete:true,status:200,body:'done'}],outsideCalls:{fake,edge:[]},dbChanges:[],serverLog:{lines:[]}});
+  const smtp = {channel:'smtp',originalHost:'a.invalid',recipientCount:1,bodySha256:'first'};
+  const healthy = phase([smtp]), faulted = phase([]);
+  const ids = call => evaluate({healthy,faulted,recovery:phase([call])}).map(f => f.ruleId);
+  assert.deepEqual(ids({...smtp,originalHost:'b.invalid'}),['R7']);
+  assert.deepEqual(ids({originalHost:smtp.originalHost,method:'POST',path:'/'}),['R7']);
+  assert.deepEqual(ids({...smtp,bodySha256:'regenerated'}),[]);
 });
 
 function exposedDetail(body) {

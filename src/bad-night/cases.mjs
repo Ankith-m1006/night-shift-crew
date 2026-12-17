@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { CREW_ROOT, Run, readJson, writeJsonAtomic } from '../run.mjs';
 import { evaluate, successfulFlow } from '../judge/evidence-rules.mjs';
+import { caseEvidence } from './case-evidence.mjs';
 
 const rules = 'no findings from evidence-rules R1 to R9';
 const recovery = 'the same flow succeeds once the dependency is healthy';
@@ -29,29 +30,35 @@ const check = (ruleId, field, value) => ({ ruleId, evidence: { [field]: JSON.str
 async function attempt(c, h) {
   const flow = c.flowSpec;
   let phase = 'healthy';
+  const evidence = {};
+  async function observePhase() {
+    const obs = await h.run(flow);
+    evidence[phase] = caseEvidence(obs, h.redact);
+    return obs;
+  }
   try {
     await h.setPlan(null);
     await h.restore();
-    const healthy = await h.run(flow);
+    const healthy = await observePhase();
     if (!complete(healthy, flow) || !healthy.outsideCalls.edge.some(e => e.host === c.dependency && !e.faultApplied)) {
-      return { result: 'could not run healthy', statuses: statuses(healthy), dependencyReached: healthy.outsideCalls.edge.some(e => e.host === c.dependency) };
+      return { evidence, result: 'could not run healthy', statuses: statuses(healthy), dependencyReached: healthy.outsideCalls.edge.some(e => e.host === c.dependency) };
     }
     phase = 'faulted';
     await h.restore();
     await h.setPlan(c);
-    const faulted = await h.run(flow);
+    const faulted = await observePhase();
     phase = 'recovery';
     await h.setPlan(null);
-    const recovered = await h.run(flow);
+    const recovered = await observePhase();
     const findings = evaluate({ healthy, faulted, recovery: recovered, fault: { host: c.dependency, dummySecrets: h.dummySecrets } });
-    if (!faulted.outsideCalls.edge.some(e => e.host === c.dependency && e.faultApplied && e.fault === c.fault))
-      findings.push(check('dependency', 'faulted.appliedFaults', faulted.outsideCalls.edge.filter(e => e.faultApplied).map(e => [e.host, e.fault])));
+    if (!faulted.appliedFaults.some(([host, fault]) => host === c.dependency && fault === c.fault))
+      findings.push(check('dependency', 'faulted.appliedFaults', faulted.appliedFaults));
     if (c.expect.maxStatus !== undefined && faulted.response.some(r => r.status > c.expect.maxStatus)) findings.push(check('maxStatus', 'faulted.statuses', statuses(faulted)));
     if (!complete(recovered, flow) && !findings.some(f => f.ruleId === 'R7')) findings.push(check('recovery', 'recovery.statuses', statuses(recovered)));
-    return { result: findings.length ? 'not as expected' : 'as expected', findings: findings.map(f => ({ ...f, evidence: Object.fromEntries(Object.entries(f.evidence).map(([key, value]) => [key, h.redact(value)])) })) };
+    return { evidence, result: findings.length ? 'not as expected' : 'as expected', findings: findings.map(f => ({ ...f, evidence: Object.fromEntries(Object.entries(f.evidence).map(([key, value]) => [key, h.redact(value)])) })) };
   } catch {
     // Infrastructure errors are not evidence of an application defect.
-    return phase === 'healthy' ? { result: 'could not run healthy', phase } : { result: 'not as expected', findings: [check('observation', 'incompletePhase', phase)] };
+    return phase === 'healthy' ? { evidence, result: 'could not run healthy', phase } : { evidence, result: 'not as expected', findings: [check('observation', 'incompletePhase', phase)] };
   }
 }
 const signature = a => JSON.stringify([a.result, a.findings?.map(f => f.ruleId).sort()]);
@@ -65,7 +72,7 @@ export async function runCases({ cases, run, openHarness, report = () => {} }) {
       run.checkpointGuard(`before case ${c.id}`);
       const attempts = [];
       try { harness ??= await openHarness({ runDir: run.dir, config: run.config, cases }); }
-      catch (err) { attempts.push({ result: 'could not run healthy', phase: 'setup', ...(err.safeMessage && { message: err.safeMessage }), ...(typeof err.stage === 'string' && /^[a-z -]{1,60}$/.test(err.stage) ? { stage: err.stage } : {}) }); }
+      catch (err) { attempts.push({ evidence: {}, result: 'could not run healthy', phase: 'setup', ...(err.safeMessage && { message: err.safeMessage }), ...(typeof err.stage === 'string' && /^[a-z -]{1,60}$/.test(err.stage) ? { stage: err.stage } : {}) }); }
       if (harness) {
         attempts.push(await attempt(c, harness));
         if (attempts[0].result !== 'could not run healthy') attempts.push(await attempt(c, harness));
