@@ -6,6 +6,28 @@ import test from 'node:test';
 import { buildEnv } from '../src/harness/env.mjs';
 import { buildPlan } from '../src/harness/server.mjs';
 
+import { upsertFixture } from '../targets/pronto/adapter.mjs';
+
+test('fixture upsert survives pool reconnects without retrying constraint errors', async () => {
+  const row = { id: 'fixture' }, waits = [];
+  let responses = [503, 503, 201, 409];
+  const db = { from(table) {
+    assert.equal(table, 'businesses');
+    return { upsert(actual, options) {
+      assert.equal(actual, row); assert.deepEqual(options, { onConflict: 'id' });
+      const status = responses.shift();
+      return { status, error: status === 201 ? null : {} };
+    } };
+  } };
+  const put = () => upsertFixture(db, 'businesses', row, ms => waits.push(ms));
+  await put();
+  await assert.rejects(put, /status 409/);
+  assert.deepEqual(waits, [250, 500]);
+  responses = Array(6).fill(503);
+  await assert.rejects(put, /status 503/);
+  assert.equal(responses.length, 0);
+});
+
 const staticMap = { hosts: { external: ['api.example.test', 'assets.example.test'], env: ['CHAT_TOKEN', 'SMTP_PASSWORD'] } };
 const baseUrl = 'http://127.0.0.1:3333';
 

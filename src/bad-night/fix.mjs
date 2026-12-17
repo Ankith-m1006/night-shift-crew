@@ -33,12 +33,37 @@ function writeReport(ctx, record) {
   writeJsonAtomic(ctx.path('proof.json'), record);
   const saved = readJson(ctx.path('proof.json'));
   const lines = [`# Fix report: ${saved.id}`, '', `Verdict: **${saved.verdict}**`, '', `Evidence: \`${saved.from}\``, `Target: \`${saved.commit}\``, ''];
+  if (saved.fixRun) lines.push(`Parts a–c and Fixer note reused from: \`${saved.fixRun}\`. Only d–e were rerun.`, '');
   for (const [id, title] of Object.entries(parts)) {
     const step = saved.proof[id];
     lines.push(`- ${id}. ${title}: ${step.pass ? 'pass' : 'not proven'}${step.reason ? ` — ${step.reason}` : ''}`);
   }
   lines.push('', 'Fixer note:', '', saved.note ? saved.note.split(/\r?\n/).map(s => `> ${s}`).join('\n') : '(no note recorded)', '');
   writeFileSync(ctx.path('FIX-REPORT.md'), lines.join('\n'));
+}
+
+export async function replayCommand(folder) {
+  const config = loadConfig();
+  const dir = resolve(folder), fixRun = relative(CREW_ROOT, dir);
+  if (!/^runs\/fix-[\w-]+$/.test(fixRun)) throw Error('Expected a fix run folder');
+  const saved = readJson(join(dir, 'proof.json'));
+  if (saved.commit !== config.target.commit || !isDeepStrictEqual(readJson(join(dir, 'state.json')).target, config.target)) throw Error('Target mismatch');
+  const { evidence, caseDef, path } = loadConfirmedCase(saved.id, resolve(CREW_ROOT, saved.from), config);
+  const ctx = new Run(`replay-${randomUUID()}`, config);
+  console.log(`Run: ${ctx.id}`);
+  const proof = Object.fromEntries(['a', 'b', 'c'].map(k => [k, saved.proof?.[k] ?? { pass: false, reason: 'Missing from source fix run' }]));
+  try {
+    ctx.checkpointGuard('Judge d/e');
+    const source = ensureSource(config.target), deps = ensureDeps(config.target, source);
+    const { replayProof } = await import('./fix-replay.mjs');
+    Object.assign(proof, await replayProof({ ctx, source, deps, evidence, caseDef, patchFile: join(dir, 'fix.patch') }));
+  } catch {
+    for (const k of ['d', 'e']) proof[k] = { pass: false, reason: 'Replay did not complete' };
+  }
+  const record = { id: saved.id, from: path, fixRun, commit: saved.commit, proof, verdict: verdict(proof), note: saved.note };
+  writeReport(ctx, record);
+  ctx.log.append('fix.verdict', { id: saved.id, verdict: record.verdict, fixRun });
+  return record;
 }
 
 export async function fixCommand(id, from) {

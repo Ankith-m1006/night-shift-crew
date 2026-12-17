@@ -79,3 +79,4 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 010 Hand-written resilience cases and their runner, plus seed fix 010b (cause found by Claude Code) | `docs/build-log/010-resilience-cases.prompt.md`, `010b-seed-fix.prompt.md` | Tirion |
 | 011 Recovery judged against work still owed (from fake-service receipts); hung faults recorded; evidence per phase | `docs/build-log/011-recovery-rules.prompt.md` | Tirion |
 | 012 Fix-and-prove step (Fixer + Judge v2). Tirion's session ended on a permission request before its own real run; Claude Code ran the tests and the real fix command | `docs/build-log/012-fixer-judge-v2.prompt.md` | Tirion |
+| 012b Seed conflict between sessions fixed; replay-only command | `docs/build-log/012b-replay-only.prompt.md` | Tirion |

@@ -89,6 +89,16 @@ export async function migrate({ workspace, env }) {
 const id = n => `97437524-98ac-4bf3-b842-${String(n).padStart(12, '0')}`;
 const phone = n => `+120255501${String(n).padStart(2, '0')}`;
 const email = name => `${name}@night-shift.test`;
+// A restore disconnects the PostgREST pool. Its first write can return 503
+// while it reconnects; stable IDs make retrying the same upsert safe.
+export async function upsertFixture(db, table, rows, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  for (let attempt = 0; ; attempt++) {
+    const { error, status } = await db.from(table).upsert(rows, { onConflict: 'id' });
+    if (!error) return;
+    if (status !== 503 || attempt === 5) throw Error(`Fixture upsert failed for ${table} (status ${status})`);
+    await wait(250 * 2 ** attempt);
+  }
+}
 export async function seed({ workspace, env, caseReminder = false }) {
   requireLocal(env.NEXT_PUBLIC_SUPABASE_URL, ['http:'], '54321');
   const require = createRequire(join(resolve(workspace), 'package.json'));
@@ -109,11 +119,7 @@ export async function seed({ workspace, env, caseReminder = false }) {
     const { error } = await db.auth.admin.createUser({ id: owner_id, email: ownerEmail, email_confirm: true, password: randomBytes(24).toString('hex') });
     if (error) throw Error('Fixture owner creation failed');
   }
-  async function put(table, rows) {
-    const { error } = await db.from(table).upsert(rows, { onConflict: 'id' });
-    // Appointment diagnostics contain no credential columns. Never include row details.
-    if (error) throw Error(`Fixture upsert failed for ${table}${table === 'appointments' ? `: ${error.message}` : ''}`);
-  }
+  const put = (table, rows) => upsertFixture(db, table, rows);
   const dummySecrets = [];
   function dummy(name) {
     const candidate = env[name];
