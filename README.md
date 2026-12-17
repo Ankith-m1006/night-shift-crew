@@ -40,6 +40,13 @@ Needs Node 20+, git, and Tirion signed in (`~/.local/bin/tirion`). To skip the n
 
 The two committed run reports, `runs/20261217-090618/REPORT.md` ($0.35) and `runs/20261217-090854/REPORT.md` ($0.18), show Tirion's estimate for its **last turn only** (`usage.turn`), not the whole session (`usage.session`). The whole-session cost of those Fixer runs was not recorded, so the real figure is unknown and higher. The reports and logs are left as they were. Since commit `11a895a`, the crew records `usage.session`.
 
+## Results so far (17 Dec 2026, all on a local copy with fake services)
+
+- **Confirmation hang** (Telegram does not answer): no response within 15 s, confirmed. Tirion's fix `runs/fix-46c2b01d` is **fixed and proven** (a to e) against fresh evidence (`runs/replay-7e4b7ef8`).
+- **Duplicate messages on retry** (in the original code): a repeated confirmation request resends Viber and WhatsApp. Stacked fix `runs/fix-2912694c` removes the duplicates but is **not proven**: R6 and part e fire. The proposed rule changes are held so they are not made after seeing the result.
+- **Lost reminder** (the scheduled job claims before it sends): fix `runs/fix-63bb15d9` passed a to e and the retry cases, but is **not finished**. During a Telegram http500 it holds back the same client's Viber and WhatsApp until Telegram recovers, where the original sent them (`runs/cases-e2d66ba7`). Our rules missed this because they do not compare delivery with the original's.
+- **False success**: the original confirmation answers `{"sent": true}` while its Telegram send failed (R3).
+
 ## How the first resilience cases were chosen (17 Dec 2026)
 
 - **Flows**: brief 009 (written by Claude Code) gave a general rule: pick the two entry points from Scout's static map that reach the most distinct outside hosts. Tirion applied it and picked `app/api/email/confirm` and `app/api/cron/notify` (`docs/flows.md`).
