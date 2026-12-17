@@ -1,0 +1,14 @@
+Build the "salon night" scenario runner for Bad Night: a predefined, long, real-clock scenario. Do NOT commit; Claude Code commits. Do not start a long run; Claude Code runs it.
+
+What it is: the target's scheduled-notifications flow (flows/pronto/scheduled-notifications.json) called on a fixed tick, by default every 15 minutes (the target's README says its cron runs every 15 minutes), for a set duration. Outside services fail on a predefined outage schedule, and a ledger records who was owed which notification and who got it.
+
+1. scenarios/pronto/salon-night.json, test data written now: duration 6.5 h; tick 15 min; recipients 3 (fixture dueRecipients 3, due spread across the night so reminders fall due at different ticks); outage schedule (offsets from the start): Telegram http500 from 0:45 to 1:30; WhatsApp timeout 2:00 to 2:30; Viber refused 3:00 to 3:15; email (SMTP) reset 4:00 to 4:20; Telegram slow 5:00 to 5:30. Everything is healthy outside those windows. Document the format in docs/scenarios.md.
+2. src/bad-night/salon.mjs and `node bin/bad-night.mjs salon --scenario=<file> [--patch=<fix.patch>] [--tick-seconds=N] [run-id]`:
+   - Use the existing harness: a locked server with the edge preload, fake services, DB snapshot and restore. Seed once at the start, with due times relative to the start.
+   - At each tick: switch the plan to whatever the schedule says for that moment (healthy or one outage), call the flow once, and record the response, the edge calls and the fake receipts.
+   - Ledger: from the DB and the fake receipts, keep for each due notification (recipient, type, channel) when it became owed, when it was delivered (the receipt time) or "still owed", and how many times it was delivered. Write it to runs/<id>/ledger.json and append a summary line per tick to the RunLog.
+   - --tick-seconds overrides the interval for a SHORT TEST ONLY. It must be written into the run's state and printed on every report as "SHORTENED TICKS: test, not a real night".
+   - Resumable: kill -9, SIGTERM, SIGHUP, or a short loss of network or power (the process dies or stalls), then `salon ... <run-id>` resumes. The next tick is computed from the wall clock (no catch-up burst of missed ticks), every missed tick is logged as "tick.missed" with the gap, and the ledger continues. caffeinate as in the cases runner.
+   - At the end (or on a stop), write runs/<id>/SALON-REPORT.md from the ledger: per recipient and notification, owed, delivered, delay, duplicates, and anything still owed at the end. Plus per outage window, what was delivered during and after it.
+3. Tests with a stubbed harness and a fake clock: the schedule lookup, the ledger (delivered, still owed, duplicate), the missed-tick logging on resume, and the shortened-ticks label.
+Run the tests that work inside your sandbox (skip test/isolation.test.mjs). Do not touch README.md or runs/.
