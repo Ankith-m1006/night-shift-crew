@@ -4,7 +4,8 @@
 // night-shift stop [<run-id>]     ask a run (or every run) to stop at its next step boundary
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CREW_ROOT, LimitReached, Run, StopRequested } from "../src/run.mjs";
+import { parseLimits } from "../src/limit-flags.mjs";
+import { CREW_ROOT, LimitReached, Run, StopRequested, loadConfig } from "../src/run.mjs";
 import { verifyLog } from "../src/runlog.mjs";
 import { runCrew } from "../src/workflow.mjs";
 
@@ -12,7 +13,12 @@ const [command, arg] = process.argv.slice(2);
 const newRunId = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "").replace("T", "-");
 
 if (command === "run") {
-  const run = new Run(arg ?? newRunId());
+  const flags = process.argv.slice(3);
+  const id = flags.length && !flags[0].startsWith('--') ? flags.shift() : newRunId();
+  const config = loadConfig();
+  try { config.limits = parseLimits(config.limits, flags); }
+  catch (error) { console.error(error.message); process.exit(2); }
+  const run = new Run(id, config);
   console.log(`run ${run.id}: ${run.dir}`);
   process.on("SIGINT", () => { run.log.append("run.interrupted", { signal: "SIGINT" }); process.exit(130); });
   try {

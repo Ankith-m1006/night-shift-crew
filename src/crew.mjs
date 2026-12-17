@@ -18,6 +18,11 @@ const NOT_SOURCE = /(^|\/)(node_modules|public|dist|build|\.next|scripts|docs)\/
 
 export { cleanTsconfig };
 
+export function modelSpendUsd(result) {
+  const usage = result.usage?.session ?? result.usage?.turn;
+  return (usage?.estimated_usd_micros ?? 0) / 1e6;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Scout: map the app. Which files are source and which are tests, which checks the repo offers,
 // which source files the tests reach, and how the checks do on the untouched code.
@@ -204,7 +209,7 @@ export async function fixer(run, { work }, scoutResult, breakerResult) {
   }
   let out = {};
   try { out = JSON.parse(String(r.stdout ?? "").trim().split("\n").pop()); } catch { out = {}; }
-  const usd = (out.usage?.turn?.estimated_usd_micros ?? 0) / 1e6;
+  const usd = modelSpendUsd(out);
   run.log.append("model.run", {
     agent: "tirion", status: r.status, exitCode: r.exitCode, seconds: Math.round((Date.now() - started) / 1000),
     sessionId: out.session_id ?? null, model: out.effective_model ?? null, outcome: out.outcome?.status ?? null,
