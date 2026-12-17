@@ -7,7 +7,9 @@ import { basename, dirname, join } from "node:path";
 import { CommandSubagentRunner, LocalSandbox, createShellSubagentProfile } from "@future-agi/omega-core";
 import { CREW_ROOT, expandHome } from "./run.mjs";
 
-const git = (cwd, args, opts = {}) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20, ...opts });
+import { fixedEnv, tools } from "./tools.mjs";
+
+const git = (cwd, args, extraEnv = {}) => execFileSync(tools.git, ["-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20, env: fixedEnv({ ...process.env, ...extraEnv }) });
 
 // A bare-ish source clone at .cache/target/<commit>. NIGHT_SHIFT_TARGET_MIRROR may point at a local
 // clone to avoid the network; either way the commit hash is checked.
@@ -32,7 +34,7 @@ export function ensureDeps(target, sourceDir) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     for (const f of ["package.json", "package-lock.json"]) writeFileSync(join(dir, f), git(sourceDir, ["show", `${target.commit}:${f}`]));
-    execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });
+    execFileSync(tools.node, [tools.npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, env: fixedEnv(process.env), stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });
   }
   return join(dir, "node_modules");
 }
@@ -43,7 +45,7 @@ export function ensureDeps(target, sourceDir) {
 export function makeWorkspace(sourceDir, commit, dest, depsDir) {
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
-  execFileSync("/bin/sh", ["-c", `git -C "$1" archive "$2" | tar -x -C "$3"`, "sh", sourceDir, commit, dest]);
+  execFileSync(tools.sh, ["-c", '"$1" -C "$2" archive "$3" | "$4" -x -C "$5"', "sh", tools.git, sourceDir, commit, tools.tar, dest], { env: fixedEnv(process.env) });
   mkdirSync(join(dest, "node_modules"));
   for (const entry of readdirSync(depsDir)) symlinkSync(join(depsDir, entry), join(dest, "node_modules", basename(entry)));
   return dest;
@@ -68,10 +70,10 @@ export function diffSinceSnapshot(dir) {
 // paths outside the current folder. Stopping git from looking above the workspace makes it apply
 // relative to the workspace; the reverse check then proves the patch really landed.
 export function applyPatch(dir, patchFile) {
-  const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(dir) };
-  git(dir, ["apply", "--whitespace=nowarn", patchFile], { env });
+  const env = { GIT_CEILING_DIRECTORIES: dirname(dir) };
+  git(dir, ["apply", "--whitespace=nowarn", patchFile], env);
   try {
-    git(dir, ["apply", "--reverse", "--check", patchFile], { env });
+    git(dir, ["apply", "--reverse", "--check", patchFile], env);
   } catch {
     throw new Error(`patch ${basename(patchFile)} did not apply in ${dir}`);
   }
@@ -88,7 +90,7 @@ export async function runLocked(root, command, { timeoutMs = 300_000, env } = {}
   const sandbox = lockedSandbox(root);
   const started = Date.now();
   try {
-    const r = await runner.run({ task: "", stdin: "", sandbox, profile: createShellSubagentProfile({ id: "check", name: "check", command: "/bin/sh", args: ["-c", command], timeoutMs, ...(env ? { env } : {}) }) });
+    const r = await runner.run({ task: "", stdin: "", sandbox, profile: createShellSubagentProfile({ id: "check", name: "check", command: tools.sh, args: ["-c", command], timeoutMs, env: fixedEnv(env) }) });
     return { command, status: r.status, exitCode: r.exitCode, seconds: Math.round((Date.now() - started) / 1000), stdoutTail: String(r.stdout ?? "").slice(-4000), stderrTail: String(r.stderr ?? "").slice(-4000) };
   } finally {
     await sandbox.dispose?.();
@@ -97,13 +99,16 @@ export async function runLocked(root, command, { timeoutMs = 300_000, env } = {}
 
 // The checks a target offers, found from its package.json scripts and config files; no knowledge
 // of the target app itself is built in.
+const shellQuote = (path) => `'${path.replaceAll("'", "'\\''")}'`;
+const cliCommand = (cli) => `${shellQuote(tools.node)} ${shellQuote(cli)}`;
+
 export function discoverChecks(pkg, files) {
   const checks = [];
   const scripts = pkg.scripts ?? {};
   for (const name of Object.keys(scripts)) {
-    if (/^(test|test:unit|test:node|lint|typecheck|type-check)$/.test(name)) checks.push({ id: name, command: `npm run --silent ${name}` });
+    if (/^(test|test:unit|test:node|lint|typecheck|type-check)$/.test(name)) checks.push({ id: name, command: `${cliCommand(tools.npm)} run --silent ${name}` });
   }
-  if (!checks.some((c) => /type/.test(c.id)) && files.includes("tsconfig.json")) checks.push({ id: "tsc", command: "npx --no-install tsc --noEmit" });
+  if (!checks.some((c) => /type/.test(c.id)) && files.includes("tsconfig.json")) checks.push({ id: "tsc", command: `${cliCommand(tools.npx)} --no-install tsc --noEmit` });
   return checks;
 }
 

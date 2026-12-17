@@ -6,13 +6,43 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { CommandSubagentRunner, createShellSubagentProfile } from "@future-agi/omega-core";
-import { expandHome } from "./run.mjs";
+import { fixedEnv, tools } from "./tools.mjs";
 import { applyPatch, diffSinceSnapshot, discoverChecks, ensureDeps, ensureSource, lockedSandbox, makeWorkspace, runChecks, snapshotRepo } from "./target.mjs";
 
 const stripAnsi = (s) => String(s).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
-const TEST_FILE = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
+export const TEST_FILE = /(?:(?:^|\/)(?:tests?|__tests__)\/)|(?:\.(?:test|spec)\.[cm]?[jt]sx?$)/;
 const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const NOT_SOURCE = /(^|\/)(node_modules|public|dist|build|\.next|scripts|docs)\/|\.d\.ts$|\.config\.[cm]?[jt]s$|^[^/]+\.config\./;
+
+// Scan JSON with comments without interpreting punctuation inside quoted strings.
+export function cleanTsconfig(text) {
+  const out = [];
+  let comma = -1;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (text.startsWith("//", i)) {
+      while (i + 1 < text.length && !"\r\n".includes(text[i + 1])) i++;
+      out.push(" ");
+    } else if (text.startsWith("/*", i)) {
+      i = text.indexOf("*/", i + 2);
+      if (i < 0) throw new SyntaxError("Unterminated tsconfig comment");
+      i++;
+      out.push(" ");
+    } else if (c === '"') {
+      const start = i;
+      while (++i < text.length && text[i] !== '"') {
+        if (text[i] === "\\") i++;
+      }
+      out.push(text.slice(start, i + 1));
+      comma = -1;
+    } else {
+      if (comma >= 0 && (c === "}" || c === "]")) out[comma] = "";
+      if (!" \t\r\n".includes(c)) comma = c === "," ? out.length : -1;
+      out.push(c);
+    }
+  }
+  return out.join("");
+}
 
 // ---------------------------------------------------------------------------------------------
 // Scout: map the app. Which files are source and which are tests, which checks the repo offers,
@@ -22,8 +52,8 @@ export async function scout(run, { work }) {
   const { target } = run.state;
   const source = ensureSource(target);
   const deps = ensureDeps(target, source);
-  const files = execFileSync("git", ["ls-tree", "-r", "--name-only", target.commit], { cwd: source, encoding: "utf8", maxBuffer: 64 << 20 }).split("\n").filter(Boolean);
-  const show = (f) => execFileSync("git", ["show", `${target.commit}:${f}`], { cwd: source, encoding: "utf8", maxBuffer: 64 << 20 });
+  const files = execFileSync(tools.git, ["ls-tree", "-r", "--name-only", target.commit], { cwd: source, env: fixedEnv(process.env), encoding: "utf8", maxBuffer: 64 << 20 }).split("\n").filter(Boolean);
+  const show = (f) => execFileSync(tools.git, ["show", `${target.commit}:${f}`], { cwd: source, env: fixedEnv(process.env), encoding: "utf8", maxBuffer: 64 << 20 });
   const pkg = JSON.parse(show("package.json"));
   const testFiles = files.filter((f) => TEST_FILE.test(f) && SOURCE_FILE.test(f));
   const sourceFiles = files.filter((f) => SOURCE_FILE.test(f) && !TEST_FILE.test(f) && !NOT_SOURCE.test(f));
@@ -32,7 +62,7 @@ export async function scout(run, { work }) {
   let aliases = [];
   if (files.includes("tsconfig.json")) {
     try {
-      const ts = JSON.parse(show("tsconfig.json").replace(/\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"));
+      const ts = JSON.parse(cleanTsconfig(show("tsconfig.json")));
       aliases = Object.entries(ts.compilerOptions?.paths ?? {}).map(([from, [to]]) => [from.replace(/\*$/, ""), (to ?? "").replace(/^\.\//, "").replace(/\*$/, "")]);
     } catch { aliases = []; }
   }
@@ -99,7 +129,7 @@ export async function breaker(run, { work }, scoutResult) {
   const source = ensureSource(target);
   const deps = ensureDeps(target, source);
   const rand = seededRandom(`breaker:${run.id}`);
-  const show = (f) => execFileSync("git", ["show", `${target.commit}:${f}`], { cwd: source, encoding: "utf8", maxBuffer: 64 << 20 });
+  const show = (f) => execFileSync(tools.git, ["show", `${target.commit}:${f}`], { cwd: source, env: fixedEnv(process.env), encoding: "utf8", maxBuffer: 64 << 20 });
 
   const ordered = [...shuffle(scoutResult.reachedByTests, rand), ...shuffle(scoutResult.sourceFiles.filter((f) => !scoutResult.reachedByTests.includes(f)), rand)];
   const sites = [];
@@ -188,7 +218,7 @@ export async function fixer(run, { work }, scoutResult, breakerResult) {
     r = await new CommandSubagentRunner().run({
       task: prompt, stdin: "", sandbox, parent: { agentId: "night-shift" },
       profile: createShellSubagentProfile({
-        id: "fixer-tirion", name: "Fixer (Tirion)", command: expandHome(cfg.bin),
+        id: "fixer-tirion", name: "Fixer (Tirion)", command: tools.tirion, env: fixedEnv(),
         args: ["--prompt", prompt, "--cd", app, "--prompt-permission-mode", "fail-on-ask", "--timeout", String(timeoutSeconds), "--format", "result-json"],
         timeoutMs: (timeoutSeconds + 30) * 1000
       })

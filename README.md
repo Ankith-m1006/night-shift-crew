@@ -40,3 +40,16 @@ Needs Node 20+, git, and Tirion signed in (`~/.local/bin/tirion`). To skip the n
 - The Breaker only keeps faults the existing tests already catch.
 - Omega warns that tool calls re-run on resume (there is no durable tool journal). That is safe here because every step is idempotent, but a step cut off mid-way does run again.
 - Reads are not confined, so the Fixer could in principle read the run folder that holds the Breaker's record of the fault.
+
+## AI tools used
+
+This section says who wrote what, and it is updated as the project grows. `docs/build-log/` keeps every brief given to Tirion and Tirion's own result file, so each claim can be checked.
+
+- **Claude Code (Opus 5.5)** wrote the first prototype: every file in commits `e8fcf3b` to `f83c4b0` (`src/*.mjs`, `bin/night-shift.mjs`, `test/runlog.test.mjs`, this README, `crew.config.json`, `.gitignore`). Since then it plans the work, writes the briefs for Tirion, reviews Tirion's changes, runs the tests and the crew, and makes the commits. Any code Claude Code changes by hand after that is listed below.
+- **Tirion (Sonar, gpt-6.2-astra via ChatGPT)** writes the code from `docs/build-log/001` on. It also runs inside the crew as the Fixer. The `runs/*/fixer.patch` files are Tirion's changes to a throwaway copy of the target app, not code in this repo.
+- **Omega (Future AGI)** is a library this project uses (`@future-agi/omega-core`) for the workflow, checkpoints and the sandbox. It is not an AI author.
+
+| Build step | Brief | Written by |
+|---|---|---|
+| Prototype crew (Scout, Breaker, Fixer, Judge, Reporter, log, limits) | none | Claude Code |
+| 001 SonarQube fixes: regexes, absolute tool paths, fixed PATH | `docs/build-log/001-sonar-fixes.prompt.md` | Tirion |
