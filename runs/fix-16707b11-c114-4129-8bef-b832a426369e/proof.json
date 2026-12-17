@@ -1,0 +1,64 @@
+{
+  "id": "confirm-retry-after-http500",
+  "from": "runs/cases-26bd513f-06ac-4f0c-8cf9-c76b3de7b76c/cases/confirm-retry-after-http500.json",
+  "basePatch": "runs/fix-46c2b01d-d192-4c70-991e-432aac2c0bb8/fix.patch",
+  "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+  "proof": {
+    "a": {
+      "pass": true,
+      "reason": "all discovered checks passed",
+      "checks": [
+        {
+          "id": "lint",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test:unit",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "tsc",
+          "status": "succeeded",
+          "exitCode": 0
+        }
+      ]
+    },
+    "b": {
+      "pass": true,
+      "reason": "new assertions failed on original",
+      "tests": [
+        "tests/unit/email-confirm-telegram-http.spec.ts"
+      ],
+      "failedAssertions": [
+        1
+      ]
+    },
+    "c": {
+      "pass": true,
+      "reason": "new tests passed on fixed code",
+      "tests": [
+        "tests/unit/email-confirm-telegram-http.spec.ts"
+      ],
+      "passedAssertions": [
+        1
+      ]
+    },
+    "d": {
+      "pass": false,
+      "reason": "Original did not reproduce the confirmed findings twice with the specified fault."
+    },
+    "e": {
+      "pass": true,
+      "reason": "All four healthy runs succeeded with matching outside calls."
+    }
+  },
+  "verdict": "not proven",
+  "note": "The Telegram sender checked the response body before the HTTP status. It could wait unnecessarily or report success after an HTTP 500. It now stops reading immediately on HTTP errors, so the confirmation route returns 502 and identifies the failed notification. The existing three-second timeout still covers stalled sends.\n\nA new Vitest regression reproduced the original false 200 and verifies that a later confirmation can succeed. All 51 unit tests pass. Changes are uncommitted."
+}

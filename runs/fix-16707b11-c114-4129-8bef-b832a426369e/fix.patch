@@ -1,0 +1,239 @@
+diff --git a/app/api/email/confirm/route.ts b/app/api/email/confirm/route.ts
+index 7805336..69cbca1 100644
+--- a/app/api/email/confirm/route.ts
++++ b/app/api/email/confirm/route.ts
+@@ -103,9 +103,17 @@ export async function POST(req: NextRequest) {
+     const date = formatEmailDate(appt.starts_at, tz)
+     const time = formatEmailTime(appt.starts_at, tz)
+ 
++    const failed: string[] = []
++    function deliveryResponse(email?: string) {
++      const details = email ? { email } : {}
++      return failed.length
++        ? NextResponse.json({ sent: false, failed, ...details }, { status: 502 })
++        : NextResponse.json({ sent: true, ...details })
++    }
++
+     // ── Telegram → владельцу ────────────────────────────────────────────────
+     if (biz?.telegram_bot_token && biz?.telegram_chat_id) {
+-      await sendTelegramMessage(
++      const sent = await sendTelegramMessage(
+         biz.telegram_bot_token,
+         biz.telegram_chat_id,
+         tplNewBooking({
+@@ -117,11 +125,12 @@ export async function POST(req: NextRequest) {
+           source: appt.source ?? undefined,
+         })
+       )
++      if (!sent) failed.push('telegram_owner')
+     }
+ 
+     // ── Telegram → клиенту (если уже подключён) ─────────────────────────────
+     if (biz?.telegram_bot_token && client?.telegram_id) {
+-      await sendTelegramMessage(
++      const sent = await sendTelegramMessage(
+         biz.telegram_bot_token,
+         client.telegram_id,
+         tplConfirmClient({
+@@ -133,11 +142,12 @@ export async function POST(req: NextRequest) {
+           address: biz.address ?? undefined,
+         })
+       )
++      if (!sent) failed.push('telegram_client')
+     }
+ 
+     // ── Viber → владельцу ───────────────────────────────────────────────────
+     if (biz?.viber_bot_token && biz?.viber_chat_id) {
+-      await sendViberMessage(
++      const sent = await sendViberMessage(
+         biz.viber_bot_token,
+         biz.viber_chat_id,
+         viberTplNewBooking({
+@@ -149,11 +159,12 @@ export async function POST(req: NextRequest) {
+           source: appt.source ?? undefined,
+         })
+       )
++      if (!sent) failed.push('viber_owner')
+     }
+ 
+     // ── Viber → клиенту (если уже подключён) ────────────────────────────────
+     if (biz?.viber_bot_token && client?.viber_user_id) {
+-      await sendViberMessage(
++      const sent = await sendViberMessage(
+         biz.viber_bot_token,
+         client.viber_user_id,
+         viberTplConfirmClient({
+@@ -165,6 +176,7 @@ export async function POST(req: NextRequest) {
+           address: biz.address ?? undefined,
+         })
+       )
++      if (!sent) failed.push('viber_client')
+     }
+ 
+     // ── WhatsApp → клиенту ──────────────────────────────────────────────────
+@@ -172,7 +184,7 @@ export async function POST(req: NextRequest) {
+       ? { phoneNumberId: biz.meta_whatsapp_phone_number_id, accessToken: biz.meta_whatsapp_access_token }
+       : undefined
+     if (client?.whatsapp_number) {
+-      await sendWhatsAppMessage(
++      const sent = await sendWhatsAppMessage(
+         client.whatsapp_number,
+         waTplBookingConfirmation({
+           clientName: client.name,
+@@ -185,6 +197,7 @@ export async function POST(req: NextRequest) {
+         }),
+         waCredentials
+       )
++      if (!sent) failed.push('whatsapp_client')
+     }
+ 
+     // ── Email → клиенту ─────────────────────────────────────────────────────
+@@ -192,7 +205,7 @@ export async function POST(req: NextRequest) {
+     // since the DB record may belong to an existing client found by phone who has a different email.
+     const recipientEmail = formEmail || client?.email
+     if (!recipientEmail) {
+-      return NextResponse.json({ sent: true, email: 'skipped: no client email' })
++      return deliveryResponse('skipped: no client email')
+     }
+ 
+     // Check dedup BEFORE sending — log record is written only after a successful send,
+@@ -207,7 +220,7 @@ export async function POST(req: NextRequest) {
+       .maybeSingle()
+ 
+     if (alreadySent) {
+-      return NextResponse.json({ sent: true, email: 'skipped: already sent' })
++      return deliveryResponse('skipped: already sent')
+     }
+ 
+     const calendarUrl = buildGCalUrlFromISO({
+@@ -243,7 +256,7 @@ export async function POST(req: NextRequest) {
+       console.error('[email/confirm] notification_log insert error:', logErr.message)
+     }
+ 
+-    return NextResponse.json({ sent: true })
++    return deliveryResponse()
+   } catch (err) {
+     console.error('[email/confirm]', err)
+     return NextResponse.json({ error: 'internal' }, { status: 500 })
+diff --git a/lib/telegram.ts b/lib/telegram.ts
+index c90a6ab..5997d4e 100644
+--- a/lib/telegram.ts
++++ b/lib/telegram.ts
+@@ -48,8 +48,12 @@ export async function sendTelegramMessage(
+   text: string,
+   parseMode: 'HTML' | 'Markdown' = 'HTML'
+ ): Promise<boolean> {
++  // Confirmation can send twice (owner and client) within a 15-second request.
++  const controller = new AbortController()
++  const timeout = setTimeout(() => controller.abort(), 3000)
+   try {
+     const res = await fetch(`${BASE}${token}/sendMessage`, {
++      signal: controller.signal,
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json' },
+       body: JSON.stringify({
+@@ -59,8 +63,13 @@ export async function sendTelegramMessage(
+         disable_web_page_preview: true,
+       }),
+     })
++    if (!res.ok) {
++      controller.abort() // Stop receiving the body; the status already establishes failure.
++      console.error('[telegram] sendMessage HTTP error:', res.status)
++      return false
++    }
+     const json = await res.json()
+-    if (!json.ok) {
++    if (json.ok !== true) {
+       console.error('[telegram] sendMessage error:', json.description)
+       return false
+     }
+@@ -68,6 +77,8 @@ export async function sendTelegramMessage(
+   } catch (err) {
+     console.error('[telegram] sendMessage exception:', err)
+     return false
++  } finally {
++    clearTimeout(timeout)
+   }
+ }
+ 
+diff --git a/tests/unit/email-confirm-telegram-http.spec.ts b/tests/unit/email-confirm-telegram-http.spec.ts
+new file mode 100644
+index 0000000..c640ab9
+--- /dev/null
++++ b/tests/unit/email-confirm-telegram-http.spec.ts
+@@ -0,0 +1,31 @@
++import { afterEach, expect, it, vi } from 'vitest'
++import { NextRequest } from 'next/server'
++import { POST } from '@/app/api/email/confirm/route'
++import { makeFakeSupabase } from './helpers/fake-supabase'
++
++vi.mock('@supabase/supabase-js', () => ({ createClient: () => makeFakeSupabase({ tables: {
++  appointments: [{ id: 'appt', business_id: 'biz', starts_at: '2026-01-01T12:00:00Z' }],
++  businesses: [{ id: 'biz', telegram_chat_id: 'owner', telegram_bot_token: 'fixture' }],
++} }) }))
++
++afterEach(() => {
++  vi.unstubAllGlobals()
++  vi.unstubAllEnvs()
++})
++
++it('reports a Telegram HTTP failure regardless of its body and lets a later confirmation succeed', async () => {
++  vi.stubEnv('INTERNAL_API_SECRET', 'fixture')
++  const confirm = () => POST(new NextRequest('http://localhost/api/email/confirm', {
++    method: 'POST', headers: { Authorization: 'Bearer fixture' }, body: JSON.stringify({ appointmentId: 'appt' }),
++  }))
++  vi.stubGlobal('fetch', vi.fn()
++    .mockResolvedValueOnce(Response.json({ ok: true }, { status: 500 }))
++    .mockResolvedValueOnce(Response.json({ ok: true })))
++
++  const failed = await confirm()
++  expect(failed.status).toBe(502)
++  expect(await failed.json()).toMatchObject({ sent: false, failed: ['telegram_owner'] })
++  const retried = await confirm()
++  expect(retried.status).toBe(200)
++  expect(await retried.json()).toMatchObject({ sent: true })
++})
+diff --git a/tests/unit/email-confirm-telegram.spec.ts b/tests/unit/email-confirm-telegram.spec.ts
+new file mode 100644
+index 0000000..6902b71
+--- /dev/null
++++ b/tests/unit/email-confirm-telegram.spec.ts
+@@ -0,0 +1,38 @@
++import { afterEach, expect, it, vi } from 'vitest'
++import { NextRequest } from 'next/server'
++import { makeFakeSupabase } from './helpers/fake-supabase'
++import { POST } from '@/app/api/email/confirm/route'
++
++vi.mock('@supabase/supabase-js', () => ({ createClient: () => makeFakeSupabase({ tables: {
++  appointments: [{ id: 'appt', business_id: 'biz', starts_at: '2026-01-01T12:00:00Z', clients: { telegram_id: 'client' } }],
++  businesses: [{ id: 'biz', telegram_chat_id: 'owner', telegram_bot_token: 'fixture' }],
++} }) }))
++
++afterEach(() => {
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++  vi.unstubAllEnvs()
++})
++
++it('aborts stalled owner and client Telegram sends and reports failure before the request deadline', async () => {
++  vi.useFakeTimers()
++  vi.stubEnv('INTERNAL_API_SECRET', 'fixture')
++  const aborted: string[] = []
++  vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
++    init.signal?.addEventListener('abort', () => {
++      aborted.push(JSON.parse(String(init.body)).chat_id)
++      reject(init.signal?.reason)
++    })
++  }))
++
++  const request = new NextRequest('http://localhost/api/email/confirm', {
++    method: 'POST', headers: { Authorization: 'Bearer fixture' }, body: JSON.stringify({ appointmentId: 'appt' }),
++  })
++  let response: Response | undefined
++  const done = POST(request).then(res => { response = res })
++  await vi.advanceTimersByTimeAsync(14_999)
++  expect(aborted).toEqual(['owner', 'client'])
++  expect(response?.ok).toBe(false)
++  await done
++  expect(await response!.json()).toMatchObject({ sent: false, failed: ['telegram_owner', 'telegram_client'] })
++})
