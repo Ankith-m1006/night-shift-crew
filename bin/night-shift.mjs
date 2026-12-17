@@ -18,10 +18,13 @@ if (command === "run") {
   try {
     const result = await runCrew(run);
     const failed = result.status !== "completed" && result.status !== "succeeded";
-    run.log.append(failed ? "run.failed" : "run.finished", { status: result.status, ...(result.error ? { error: String(result.error.message ?? result.error).slice(0, 500) } : {}) });
+    // Omega reports a step that threw as a failed run; a stop file or a limit is a clean halt.
+    const halt = failed ? run.log.entries().reverse().find((e) => e.event === "run.stop_file" || e.event === "run.limit") : null;
+    const outcome = halt ? (halt.event === "run.stop_file" ? "stopped" : "limit") : failed ? "failed" : "finished";
+    run.log.append(halt ? "run.halted" : `run.${outcome}`, { status: result.status, ...(halt ? { kind: outcome } : {}) });
     for (const s of result.steps ?? []) console.log(`  ${s.nodeId}: ${s.status}`);
-    console.log(failed ? `run ${result.status}` : `report: ${join(run.dir, "REPORT.md")}`);
-    process.exit(failed ? 1 : 0);
+    console.log(outcome === "finished" ? `report: ${join(run.dir, "REPORT.md")}` : `run ${outcome}`);
+    process.exit(outcome === "failed" ? 1 : 0);
   } catch (error) {
     const kind = error instanceof StopRequested ? "stopped" : error instanceof LimitReached ? "limit" : "error";
     run.log.append("run.halted", { kind, message: String(error.message ?? error).slice(0, 500) });
