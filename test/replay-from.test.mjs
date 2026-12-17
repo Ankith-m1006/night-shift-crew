@@ -19,8 +19,8 @@ test('replay uses the selected confirmed evidence and records its path', t => {
   const read = path => readFileSync(join(root, path), 'utf8');
   writeFileSync(join(root, 'src/target.mjs'), `export const ensureSource = () => '/src', ensureDeps = () => '/deps';`);
   writeFileSync(join(root, 'src/bad-night/fix-replay.mjs'), `
-    export function replayProof({ evidence, patchFile }) {
-      return { d: { pass: true, reason: evidence.attempts[0].findings[0].ruleId }, e: { pass: true, reason: patchFile } };
+    export function replayProof({ evidence, patchFile, basePatch }) {
+      return { d: { pass: true, reason: evidence.attempts[0].findings[0].ruleId }, e: { pass: true, reason: patchFile, basePatch } };
     }`);
   const { target } = JSON.parse(read('crew.config.json'));
   const id = 'confirm-appointment-timeout', fix = 'runs/fix-example';
@@ -49,8 +49,9 @@ test('replay uses the selected confirmed evidence and records its path', t => {
   }
   // No agent or target: check the fix CLI wiring and the persisted baseline.
   writeFileSync(join(root, 'src/bad-night/case-fixer.mjs'), `
-    import { readFileSync } from 'node:fs';
-    export function runCaseFixer({ basePatch }) {
+    import { readFileSync, writeFileSync } from 'node:fs';
+    export function runCaseFixer({ ctx, basePatch }) {
+      writeFileSync(ctx.path('fixer.prompt.txt'), 'stub prompt');
       return { patchFile: basePatch, note: readFileSync(basePatch, 'utf8') };
     }`);
   writeFileSync(join(root, 'src/bad-night/fix-checks.mjs'), `
@@ -64,6 +65,16 @@ test('replay uses the selected confirmed evidence and records its path', t => {
   assert.equal(record.basePatch, 'earlier.patch');
   assert.equal(record.note, 'fixture baseline');
   assert.ok(read(`${stacked}/FIX-REPORT.md`).includes('`earlier.patch`'));
+  assert.deepEqual(record.replayCode, { original: { commit: target.commit, patch: 'private/base.patch' }, fixed: { commit: target.commit, patch: 'fix.patch' } });
+  const report = read(`${stacked}/FIX-REPORT.md`);
+  assert.match(report, /\[Fixer prompt\]\(fixer\.prompt\.txt\)/);
+  for (const side of ['original', 'fixed']) assert.ok(report.includes(`Judge d/e ${side}: \`${target.commit}\` + \`${record.replayCode[side].patch}\``));
+  rmSync(join(root, 'earlier.patch'));
+  const replay = execFileSync(process.execPath, ['bin/bad-night.mjs', 'replay', `--fix-run=${stacked}`], { cwd: root, encoding: 'utf8' });
+  const replayDir = `runs/${/^Run: (replay-\S+)$/m.exec(replay)[1]}`;
+  const replayed = JSON.parse(read(`${replayDir}/proof.json`));
+  assert.equal(realpathSync(replayed.proof.e.basePatch), realpathSync(join(root, stacked, 'private/base.patch')));
+  assert.equal(realpathSync(join(root, replayDir, replayed.replayCode.original.patch)), realpathSync(replayed.proof.e.basePatch));
   evidence('new', ['R1', 'R2']);
   const rejected = spawnSync(process.execPath, [...args, `--from=${path('new')}`], { cwd: root, encoding: 'utf8' });
   assert.equal(rejected.status, 1);

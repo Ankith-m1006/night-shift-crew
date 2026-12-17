@@ -1,4 +1,4 @@
-import { copyFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -30,10 +30,20 @@ export function loadConfirmedCase(id, from, config) {
 }
 
 function writeReport(ctx, record) {
+  const artifacts = record.fixRun ? join(CREW_ROOT, record.fixRun) : ctx.dir;
+  const artifact = name => relative(ctx.dir, join(artifacts, name));
+  record.replayCode = {
+    original: { commit: record.commit, patch: record.basePatch ? artifact('private/base.patch') : null },
+    fixed: { commit: record.commit, patch: artifact('fix.patch') }
+  };
   writeJsonAtomic(ctx.path('proof.json'), record);
   const saved = readJson(ctx.path('proof.json'));
   const lines = [`# Fix report: ${saved.id}`, '', `Verdict: **${saved.verdict}**`, '', `Evidence: \`${saved.from}\``, `Target: \`${saved.commit}\``, ''];
-  if (saved.basePatch) lines.push(`Base patch (part b baseline): \`${saved.basePatch}\``, '');
+  if (existsSync(join(artifacts, 'fixer.prompt.txt'))) lines.push(`[Fixer prompt](${artifact('fixer.prompt.txt')})`, '');
+  for (const [side, { commit, patch }] of Object.entries(saved.replayCode)) {
+    lines.push(`Judge d/e ${side}: \`${commit}\`${patch ? ` + \`${patch}\`` : ' (no patch)'}`, '');
+  }
+  if (saved.basePatch) lines.push(`Base patch (original baseline): \`${saved.basePatch}\``, '');
   if (saved.fixRun) lines.push(`Parts a–c and Fixer note reused from: \`${saved.fixRun}\`. Only d–e were rerun.`, '');
   for (const [id, title] of Object.entries(parts)) {
     const step = saved.proof[id];
@@ -57,7 +67,7 @@ export async function replayCommand(folder, from) {
     ctx.checkpointGuard('Judge d/e');
     const source = ensureSource(config.target), deps = ensureDeps(config.target, source);
     const { replayProof } = await import('./fix-replay.mjs');
-    Object.assign(proof, await replayProof({ ctx, source, deps, evidence, caseDef, patchFile: join(dir, 'fix.patch') }));
+    Object.assign(proof, await replayProof({ ctx, source, deps, evidence, caseDef, basePatch: saved.basePatch ? join(dir, 'private', 'base.patch') : undefined, patchFile: join(dir, 'fix.patch') }));
   } catch {
     for (const k of ['d', 'e']) proof[k] = { pass: false, reason: 'Replay did not complete' };
   }

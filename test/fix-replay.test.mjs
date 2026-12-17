@@ -14,7 +14,7 @@ function setup(t, options = {}) {
   const starts = [], closed = [], restores = [];
   const inputs = { ctx, caseDef: def, evidence: { ...def, result: bad.result, attempts: [bad, bad] }, source: '/source', deps: '/deps', patchFile: '/fix.patch',
     openHarness({ patchFile, source, deps }) {
-      const fixed = !!patchFile;
+      const fixed = patchFile === '/fix.patch';
       starts.push([source, deps, patchFile]);
       let faulted = false;
       return { setPlan(c) { faulted = !!c; }, restore() { restores.push(fixed); }, close() { closed.push(fixed); }, redact: s => s,
@@ -37,6 +37,12 @@ test('two clean attempts per version, separate records and fixed-only patch', as
   assert.deepEqual(closed, [false, true]);
   assert.deepEqual(restores, [false,false,false,false,true,true,true,true]);
   for (const side of ['original', 'fixed']) assert.ok(existsSync(inputs.ctx.path('replay', side, 'cases', 'notification.json')));
+});
+test('stacked replay compares the base to the cumulative fix for both parts', async t => {
+  const { inputs, starts } = setup(t);
+  const { d, e } = await replayProof({ ...inputs, basePatch: '/base.patch' });
+  assert.ok(d.pass, d.reason); assert.ok(e.pass, e.reason);
+  assert.deepEqual(starts.map(s => s[2]), ['/base.patch', '/fix.patch']);
 });
 test('changed healthy call fails e independently; missing original finding fails d independently', async t => {
   const changed = await replayProof(setup(t, { changed: true }).inputs);

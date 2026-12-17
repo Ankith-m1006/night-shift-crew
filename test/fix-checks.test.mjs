@@ -60,8 +60,17 @@ test('stacked red isolates the new regression and runs it on the first fix', asy
   mkdirSync(ctx.path('private'));
   const app = ctx.path('work', 'case-fixer', 'app');
   const result = 'not as expected';
-  await runCaseFixer({ ...f.args, flow: { steps: [] }, evidence: { result, fault: 'timeout', attempts: [{ result }, { result }] } }, {
-    sandboxFor: () => ({}), runner: { run() {
+  const attempt = { result, findings: ['R5', 'R7', 'R5', 'maxStatus'].map(ruleId => ({ ruleId })) };
+  const expect = { maxStatus: 503, recovery: 'retry succeeds' };
+  await runCaseFixer({ ...f.args, flow: { steps: [{ json: { apiKey: 'fixture-key-value' } }] },
+    evidence: { result, expect, fault: 'timeout', attempts: [attempt, attempt] } }, {
+    sandboxFor: () => ({}), runner: { run({ task }) {
+      assert.equal(readFileSync(ctx.path('fixer.prompt.txt'), 'utf8'), task);
+      assert.ok(task.includes(JSON.stringify(expect)));
+      assert.match(task, /R5: Repeating a request/);
+      assert.equal(task.match(/R5:/g).length, 1);
+      assert.match(task, /R7: Work still owed/);
+      assert.doesNotMatch(task, /R2:|time budget|notification|fixture-key-value/);
       assert.equal(readFileSync(join(app, 'calc.mjs'), 'utf8'), 'export default 3;\n');
       writeFileSync(join(app, 'calc.mjs'), 'export default 2;\n');
       writeFileSync(join(app, 'regression.test.mjs'), regression);

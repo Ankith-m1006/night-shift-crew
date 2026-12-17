@@ -2,6 +2,18 @@ import { changes } from './observe.mjs';
 import { compareStrings } from '../util/order.mjs';
 import { isDeepStrictEqual as equal } from 'node:util';
 
+export const ruleExpectations = Object.freeze({
+  R1: 'The process should stay alive and handle failures without crashing.',
+  R2: 'It should finish within its time budget.',
+  R3: 'It should not report success when a required delivery failed.',
+  R4: 'It should report success only after all required data has been saved.',
+  R5: 'Repeating a request must not repeat work that already succeeded; a retry should only redo what failed.',
+  R6: 'Incomplete work should be rolled back or recorded as pending, not marked complete.',
+  R7: 'Work still owed should be done once the service is back.',
+  R8: 'Responses should not expose internal error details or sensitive values.',
+  R9: 'A failed delivery should leave a visible indication of the failure.'
+});
+
 const ok = status => status >= 200 && status < 300;
 const write = c => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.method);
 const key = c => JSON.stringify([c.originalHost ?? c.host, c.method, c.path]);

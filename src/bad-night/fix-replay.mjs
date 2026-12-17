@@ -23,9 +23,9 @@ function healthyCalls(attempt, host) {
     keys(h.fake.map(c => [c.host, c.channel, c.method, c.path]))];
 }
 
-export async function replayProof({ ctx, caseDef, evidence, source, deps, patchFile, openHarness }) {
+export async function replayProof({ ctx, caseDef, evidence, source, deps, patchFile, basePatch, openHarness }) {
   const reject = reason => ({ d: fail(reason), e: fail(reason) });
-  if (![source, deps, patchFile].every(p => typeof p === 'string' && isAbsolute(p))) return reject('Replay requires absolute source, dependency and patch paths.');
+  if (![source, deps, patchFile, ...(basePatch === undefined ? [] : [basePatch])].every(p => typeof p === 'string' && isAbsolute(p))) return reject('Replay requires absolute source, dependency and patch paths.');
   if (!twice(evidence) || evidence.result !== 'not as expected' ||
       !['id', 'flow', 'dependency', 'fault', 'expect'].every(k => isDeepStrictEqual(caseDef[k], evidence[k]))) return reject('Input is not a confirmed result for this case definition.');
   const expected = findings(evidence.attempts[0]);
@@ -37,7 +37,7 @@ export async function replayProof({ ctx, caseDef, evidence, source, deps, patchF
     const run = { dir: ctx.dir, config: ctx.config, log: ctx.log,
       path: (...parts) => ctx.path('replay', label, ...parts), checkpointGuard: where => ctx.checkpointGuard(`${label} replay: ${where}`) };
     const [row] = await runCases({ cases: [caseDef], run,
-      openHarness: opts => openHarness({ ...opts, source, deps, ...(label === 'fixed' && { patchFile }) }) });
+      openHarness: opts => openHarness({ ...opts, source, deps, patchFile: label === 'fixed' ? patchFile : basePatch }) });
     return row;
   }
   let original, fixed;
