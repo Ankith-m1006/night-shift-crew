@@ -1,0 +1,186 @@
+diff --git a/app/api/cron/notify/route.ts b/app/api/cron/notify/route.ts
+index ad0e805..aa0fc10 100644
+--- a/app/api/cron/notify/route.ts
++++ b/app/api/cron/notify/route.ts
+@@ -86,6 +86,21 @@ export async function GET(req: NextRequest) {
+     return !error
+   }
+ 
++  // Keep the atomic event claim while sending. On a Telegram failure stop before
++  // the other channels, release the claim, and let the scheduler retry.
++  const telegramDeadline = now.getTime() + 10_000
++  async function telegram(token: string, chat: string, text: string) {
++    const remaining = telegramDeadline - Date.now()
++    return remaining > 0 && sendTelegramMessage(token, chat, text, 'HTML', Math.min(4000, remaining))
++  }
++
++  async function retryTelegram(businessId: string, refId: string, type: string) {
++    const { error } = await supabase.from('notification_log').delete()
++      .eq('business_id', businessId).eq('ref_id', refId).eq('type', type).eq('channel', 'email')
++    if (error) throw new Error('Could not release notification claim')
++    return NextResponse.json({ ok: false, error: 'telegram_unavailable', sent: results.length, results }, { status: 503 })
++  }
++
+   // ── 1. 24h reminders ────────────────────────────────────────────────────────
+   const from24 = new Date(now.getTime() + 23 * 3600_000).toISOString()
+   const to24   = new Date(now.getTime() + 25 * 3600_000).toISOString()
+@@ -123,9 +138,9 @@ export async function GET(req: NextRequest) {
+ 
+     // Telegram → клиенту (владельцу reminder не нужен — он уже получил уведомление при создании записи)
+     if (biz?.telegram_bot_token && client?.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, client.telegram_id,
++      if (!await telegram(biz.telegram_bot_token, client.telegram_id,
+         tgTplReminderClient({ clientName: client.name, serviceName: service?.name ?? '—', date, time, businessName: biz.name, address: biz.address ?? undefined })
+-      )
++      )) return retryTelegram(a.business_id, a.id, 'reminder_24h')
+     }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && client?.viber_user_id) {
+@@ -194,9 +209,9 @@ export async function GET(req: NextRequest) {
+ 
+     // Telegram → клиенту (владельцу reminder не нужен — он уже получил уведомление при создании записи)
+     if (biz?.telegram_bot_token && client?.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, client.telegram_id,
++      if (!await telegram(biz.telegram_bot_token, client.telegram_id,
+         tgTplReminderClient({ clientName: client.name, serviceName: service?.name ?? '—', date, time, businessName: biz.name, address: biz.address ?? undefined, isOneHour: true })
+-      )
++      )) return retryTelegram(a.business_id, a.id, 'reminder_1h')
+     }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && client?.viber_user_id) {
+@@ -258,15 +273,15 @@ export async function GET(req: NextRequest) {
+ 
+     // Telegram → владельцу
+     if (biz?.telegram_bot_token && biz?.telegram_chat_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, biz.telegram_chat_id,
++      if (!await telegram(biz.telegram_bot_token, biz.telegram_chat_id,
+         tplThankYou({ clientName: client?.name ?? 'Walk-in', serviceName: service?.name ?? '—' })
+-      )
++      )) return retryTelegram(a.business_id, a.id, 'thankyou')
+     }
+     // Telegram → клиенту
+     if (biz?.telegram_bot_token && client?.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, client.telegram_id,
++      if (!await telegram(biz.telegram_bot_token, client.telegram_id,
+         tgTplThankYouClient({ clientName: client.name, serviceName: service?.name ?? '—', businessName: biz.name, bookingUrl })
+-      )
++      )) return retryTelegram(a.business_id, a.id, 'thankyou')
+     }
+     // Viber → владельцу
+     if (biz?.viber_bot_token && biz?.viber_chat_id) {
+@@ -327,15 +342,15 @@ export async function GET(req: NextRequest) {
+ 
+     // Telegram → владельцу
+     if (biz?.telegram_bot_token && biz?.telegram_chat_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, biz.telegram_chat_id,
++      if (!await telegram(biz.telegram_bot_token, biz.telegram_chat_id,
+         tgTplReactivation({ clientName: c.name })
+-      )
++      )) return retryTelegram(c.business_id, c.id, 'reactivation')
+     }
+     // Telegram → клиенту
+     if (biz?.telegram_bot_token && c.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, c.telegram_id,
++      if (!await telegram(biz.telegram_bot_token, c.telegram_id,
+         tgTplReactivationClient({ clientName: c.name, businessName: biz.name, bookingUrl })
+-      )
++      )) return retryTelegram(c.business_id, c.id, 'reactivation')
+     }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && c.viber_user_id) {
+@@ -387,15 +402,15 @@ export async function GET(req: NextRequest) {
+ 
+     // Telegram → владельцу
+     if (biz?.telegram_bot_token && biz?.telegram_chat_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, biz.telegram_chat_id,
++      if (!await telegram(biz.telegram_bot_token, biz.telegram_chat_id,
+         tgTplBirthday({ clientName: c.name })
+-      )
++      )) return retryTelegram(c.business_id, `${c.id}_bday_${year}`, 'birthday')
+     }
+     // Telegram → клиенту
+     if (biz?.telegram_bot_token && c.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, c.telegram_id,
++      if (!await telegram(biz.telegram_bot_token, c.telegram_id,
+         tgTplBirthdayClient({ clientName: c.name, businessName: biz.name, bookingUrl })
+-      )
++      )) return retryTelegram(c.business_id, `${c.id}_bday_${year}`, 'birthday')
+     }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && c.viber_user_id) {
+diff --git a/lib/telegram.ts b/lib/telegram.ts
+index c90a6ab..969137e 100644
+--- a/lib/telegram.ts
++++ b/lib/telegram.ts
+@@ -46,11 +46,15 @@ export async function sendTelegramMessage(
+   token: string,
+   chatId: string,
+   text: string,
+-  parseMode: 'HTML' | 'Markdown' = 'HTML'
++  parseMode: 'HTML' | 'Markdown' = 'HTML',
++  timeoutMs = 4000,
+ ): Promise<boolean> {
++  const controller = new AbortController()
++  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+   try {
+     const res = await fetch(`${BASE}${token}/sendMessage`, {
+       method: 'POST',
++      signal: controller.signal,
+       headers: { 'Content-Type': 'application/json' },
+       body: JSON.stringify({
+         chat_id: chatId,
+@@ -68,6 +72,8 @@ export async function sendTelegramMessage(
+   } catch (err) {
+     console.error('[telegram] sendMessage exception:', err)
+     return false
++  } finally {
++    clearTimeout(timeout)
+   }
+ }
+ 
+diff --git a/tests/unit/cron-notify-recovery.spec.ts b/tests/unit/cron-notify-recovery.spec.ts
+new file mode 100644
+index 0000000..26baf09
+--- /dev/null
++++ b/tests/unit/cron-notify-recovery.spec.ts
+@@ -0,0 +1,40 @@
++import { NextRequest } from 'next/server'
++import { afterEach, expect, it, vi } from 'vitest'
++import { makeFakeSupabase, type FakeSupabase } from './helpers/fake-supabase'
++import { GET } from '@/app/api/cron/notify/route'
++
++let db: FakeSupabase
++vi.mock('@supabase/supabase-js', () => ({ createClient: () => db }))
++
++afterEach(() => {
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++  vi.unstubAllEnvs()
++})
++
++it('bounds a stalled Telegram reminder and sends the owed reminder on recovery only once', async () => {
++  vi.useFakeTimers()
++  vi.stubEnv('CRON_SECRET', 'test')
++  db = makeFakeSupabase({ tables: {
++    businesses: [{ id: 'biz', name: 'Salon', telegram_bot_token: 'test' }],
++    appointments: [{ id: 'appt', business_id: 'biz', status: 'confirmed',
++      starts_at: new Date(Date.now() + 24 * 3600_000).toISOString(), clients: { name: 'Client', telegram_id: 'chat' } }],
++  } })
++  const telegram = vi.fn<typeof fetch>()
++    .mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
++      init?.signal?.addEventListener('abort', () => reject(new Error('deadline')), { once: true })
++    }))
++    .mockImplementation(async () => Response.json({ ok: true }))
++  vi.stubGlobal('fetch', telegram)
++  const run = () => GET(new NextRequest('http://localhost/api/cron/notify', { headers: { authorization: 'Bearer test' } }))
++  let fault: Response | undefined
++  const pending = run().then(response => { fault = response })
++  await vi.advanceTimersByTimeAsync(14_999)
++  expect(telegram).toHaveBeenCalledTimes(1)
++  expect(fault?.status).toBe(503)
++  await pending
++  expect(await fault!.json()).toMatchObject({ ok: false, sent: 0 })
++  expect(await (await run()).json()).toMatchObject({ ok: true, results: ['reminder_24h:appt'] })
++  expect(await (await run()).json()).toMatchObject({ sent: 0 })
++  expect(telegram).toHaveBeenCalledTimes(2)
++})

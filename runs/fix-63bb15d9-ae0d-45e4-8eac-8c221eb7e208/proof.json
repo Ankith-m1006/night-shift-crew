@@ -1,0 +1,73 @@
+{
+  "id": "scheduled-notifications-timeout",
+  "from": "runs/cases-1a6aca7c-56bc-45b1-baac-68523bb59bba/cases/scheduled-notifications-timeout.json",
+  "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+  "proof": {
+    "a": {
+      "pass": true,
+      "reason": "all discovered checks passed",
+      "checks": [
+        {
+          "id": "lint",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test:unit",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "tsc",
+          "status": "succeeded",
+          "exitCode": 0
+        }
+      ]
+    },
+    "b": {
+      "pass": true,
+      "reason": "new assertions failed on original",
+      "tests": [
+        "tests/unit/cron-notify-recovery.spec.ts"
+      ],
+      "failedAssertions": [
+        1
+      ]
+    },
+    "c": {
+      "pass": true,
+      "reason": "new tests passed on fixed code",
+      "tests": [
+        "tests/unit/cron-notify-recovery.spec.ts"
+      ],
+      "passedAssertions": [
+        1
+      ]
+    },
+    "d": {
+      "pass": true,
+      "reason": "Both original attempts reproduced the findings and both fixed attempts were as expected."
+    },
+    "e": {
+      "pass": true,
+      "reason": "All four healthy runs succeeded with matching outside calls."
+    }
+  },
+  "verdict": "fixed and proven",
+  "note": "Telegram sends had no timeout, and cron claimed each notification before delivery. A stalled send could exhaust the 15-second budget and leave a claim that blocked recovery.\n\nCron now bounds Telegram calls, releases the failed claim, and returns `503` without counting the notification as sent. A retry within the reminder window can then deliver it.\n\nThe new Vitest regression failed on the original code and now verifies a timely response, successful delivery after recovery, and no repeat on the next run. All 50 unit tests passed. Changes are uncommitted.",
+  "replayCode": {
+    "original": {
+      "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+      "patch": null
+    },
+    "fixed": {
+      "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+      "patch": "fix.patch"
+    }
+  }
+}
