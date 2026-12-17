@@ -1,0 +1,108 @@
+// The target app: fetched once at the pinned commit, never modified in place. Every step works on
+// its own fresh copy (a "workspace") and runs commands inside Omega's LocalSandbox with OS-level
+// shell confinement required, so a command can only write inside that workspace.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { CommandSubagentRunner, LocalSandbox, createShellSubagentProfile } from "@future-agi/omega-core";
+import { CREW_ROOT, expandHome } from "./run.mjs";
+
+const git = (cwd, args, opts = {}) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20, ...opts });
+
+// A bare-ish source clone at .cache/target/<commit>. NIGHT_SHIFT_TARGET_MIRROR may point at a local
+// clone to avoid the network; either way the commit hash is checked.
+export function ensureSource(target) {
+  const dir = join(CREW_ROOT, ".cache", "target", target.commit);
+  if (!existsSync(join(dir, ".git"))) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(join(CREW_ROOT, ".cache", "target"), { recursive: true });
+    const from = process.env.NIGHT_SHIFT_TARGET_MIRROR ? expandHome(process.env.NIGHT_SHIFT_TARGET_MIRROR) : target.repo;
+    git(CREW_ROOT, ["clone", "--quiet", "--no-checkout", from, dir]);
+    git(dir, ["checkout", "--quiet", "--detach", target.commit]);
+  }
+  const head = git(dir, ["rev-parse", "HEAD"]).trim();
+  if (head !== target.commit) throw new Error(`target source is at ${head}, expected ${target.commit}`);
+  return dir;
+}
+
+// One dependency install per commit, made with install scripts off, shared read-only by workspaces.
+export function ensureDeps(target, sourceDir) {
+  const dir = join(CREW_ROOT, ".cache", "deps", target.commit);
+  if (!existsSync(join(dir, "node_modules", ".package-lock.json"))) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const f of ["package.json", "package-lock.json"]) writeFileSync(join(dir, f), git(sourceDir, ["show", `${target.commit}:${f}`]));
+    execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });
+  }
+  return join(dir, "node_modules");
+}
+
+// A fresh copy of the pinned tree. Its node_modules is a real folder of links into the shared
+// install, so tools that write caches there (vitest) write inside the workspace, while the
+// packages themselves stay outside it and cannot be edited by anything running in the sandbox.
+export function makeWorkspace(sourceDir, commit, dest, depsDir) {
+  rmSync(dest, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true });
+  execFileSync("/bin/sh", ["-c", `git -C "$1" archive "$2" | tar -x -C "$3"`, "sh", sourceDir, commit, dest]);
+  mkdirSync(join(dest, "node_modules"));
+  for (const entry of readdirSync(depsDir)) symlinkSync(join(depsDir, entry), join(dest, "node_modules", basename(entry)));
+  return dest;
+}
+
+// Make the workspace a git repo of its own, with the current files as one commit and no history,
+// so an agent working in it sees the code as it is, not how it got that way.
+export function snapshotRepo(dir, message) {
+  rmSync(join(dir, ".git"), { recursive: true, force: true });
+  git(dir, ["init", "--quiet", "--initial-branch=main"]);
+  git(dir, ["add", "-A"]);
+  git(dir, ["-c", "user.name=night-shift", "-c", "user.email=night-shift@localhost", "commit", "--quiet", "--no-gpg-sign", "-m", message]);
+}
+
+// Everything changed since that commit, new files included, as one patch.
+export function diffSinceSnapshot(dir) {
+  git(dir, ["add", "-A", "--intent-to-add"]);
+  return git(dir, ["diff", "--binary", "HEAD"]);
+}
+
+export function applyPatch(dir, patchFile) {
+  git(dir, ["apply", "--whitespace=nowarn", patchFile]);
+}
+
+export function lockedSandbox(root, extraWritablePaths = []) {
+  return new LocalSandbox({ mode: "local", root, inheritEnv: false, confineShell: "required", extraWritablePaths: extraWritablePaths.map(expandHome) });
+}
+
+const runner = new CommandSubagentRunner();
+
+// Run one shell command inside a locked sandbox. Returns status, exit code, seconds and output tails.
+export async function runLocked(root, command, { timeoutMs = 300_000, env } = {}) {
+  const sandbox = lockedSandbox(root);
+  const started = Date.now();
+  try {
+    const r = await runner.run({ task: "", stdin: "", sandbox, profile: createShellSubagentProfile({ id: "check", name: "check", command: "/bin/sh", args: ["-c", command], timeoutMs, ...(env ? { env } : {}) }) });
+    return { command, status: r.status, exitCode: r.exitCode, seconds: Math.round((Date.now() - started) / 1000), stdoutTail: String(r.stdout ?? "").slice(-4000), stderrTail: String(r.stderr ?? "").slice(-4000) };
+  } finally {
+    await sandbox.dispose?.();
+  }
+}
+
+// The checks a target offers, found from its package.json scripts and config files; no knowledge
+// of the target app itself is built in.
+export function discoverChecks(pkg, files) {
+  const checks = [];
+  const scripts = pkg.scripts ?? {};
+  for (const name of Object.keys(scripts)) {
+    if (/^(test|test:unit|test:node|lint|typecheck|type-check)$/.test(name)) checks.push({ id: name, command: `npm run --silent ${name}` });
+  }
+  if (!checks.some((c) => /type/.test(c.id)) && files.includes("tsconfig.json")) checks.push({ id: "tsc", command: "npx --no-install tsc --noEmit" });
+  return checks;
+}
+
+export async function runChecks(root, checks, { only } = {}) {
+  const results = [];
+  for (const check of checks) {
+    if (only && !only.includes(check.id)) continue;
+    results.push({ id: check.id, ...(await runLocked(root, check.command)) });
+  }
+  return results;
+}
