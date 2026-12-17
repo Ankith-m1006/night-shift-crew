@@ -1,0 +1,6 @@
+SonarQube Cloud reports 6 reliability issues on new code (analysed commit 8c54ccd). Fix their real causes. Do not add NOSONAR, exclusions or suppressions, and do not change any SonarQube setting. Behaviour must stay the same, and all tests must still pass. Do NOT commit; Claude Code commits.
+1-3. src/bad-night/delivery-expectations.mjs line 17, and src/bad-night/fix-replay.mjs line 45 (two sorts on that line): "Provide a compare function to avoid sorting elements alphabetically". Use the shared deterministic code-unit compare from src/util/order.mjs (brief 008), not localeCompare.
+4. src/bad-night/case-fixer.mjs line 22: "Simplify this regular expression to reduce its runtime" (super-linear backtracking). Replace it with a linear-time scan, and add a test on a long hostile input that finishes in under 200 ms.
+5. src/bad-night/fix-checks.mjs line 99: "Do not use an object literal as default for parameter runners". Use a default that is not a shared mutable object, keeping the behaviour.
+6. src/scout/tsconfig.mjs line 13: "Remove this assignment of i". Remove it without changing the behaviour.
+Also check the rest of src/ for the same patterns and fix them the same way. Run the tests that work inside your sandbox (skip test/isolation.test.mjs). Do not touch README.md or runs/.
