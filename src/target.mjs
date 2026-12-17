@@ -83,6 +83,15 @@ export function lockedSandbox(root, extraWritablePaths = []) {
   return new LocalSandbox({ mode: "local", root, inheritEnv: false, confineShell: "required", extraWritablePaths: extraWritablePaths.map(expandHome) });
 }
 
+// Omega 1.4.2 passes absolute forbiddenPaths (including external paths) to the
+// macOS Seatbelt secret rules. These deny file data reads and writes, not all
+// metadata. kernelReadableProtectedPaths would reopen reads; do not set it.
+export function fixerSandbox(root, privateDir, extraWritablePaths = []) {
+  if (process.platform !== "darwin") throw new Error("Fixer requires macOS private-path confinement");
+  return new LocalSandbox({ mode: "local", root, inheritEnv: false, confineShell: "required",
+    extraWritablePaths: extraWritablePaths.map(expandHome), antiLeak: { forbiddenPaths: [privateDir] } });
+}
+
 const runner = new CommandSubagentRunner();
 
 // Run one shell command inside a locked sandbox. Returns status, exit code, seconds and output tails.

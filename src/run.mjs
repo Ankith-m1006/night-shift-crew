@@ -29,7 +29,7 @@ export class Run {
     this.id = runId;
     this.config = config;
     this.dir = join(CREW_ROOT, "runs", runId);
-    for (const d of ["", "steps", "work", "scratch"]) mkdirSync(join(this.dir, d), { recursive: true });
+    for (const d of ["", "steps", "work", "scratch", "private"]) mkdirSync(join(this.dir, d), { recursive: true });
     this.log = new RunLog(join(this.dir, "log.jsonl"));
     const stateFile = join(this.dir, "state.json");
     if (!existsSync(stateFile)) {

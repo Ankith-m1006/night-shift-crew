@@ -6,8 +6,9 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { CommandSubagentRunner, createShellSubagentProfile } from "@future-agi/omega-core";
+import { writeJsonAtomic } from "./run.mjs";
 import { fixedEnv, tools } from "./tools.mjs";
-import { applyPatch, diffSinceSnapshot, discoverChecks, ensureDeps, ensureSource, lockedSandbox, makeWorkspace, runChecks, snapshotRepo } from "./target.mjs";
+import { applyPatch, diffSinceSnapshot, discoverChecks, ensureDeps, ensureSource, fixerSandbox, makeWorkspace, runChecks, snapshotRepo } from "./target.mjs";
 
 const stripAnsi = (s) => String(s).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
 export const TEST_FILE = /(?:(?:^|\/)(?:tests?|__tests__)\/)|(?:\.(?:test|spec)\.[cm]?[jt]sx?$)/;
@@ -163,10 +164,10 @@ export async function breaker(run, { work }, scoutResult) {
     tried.push({ ...site, caught: failing.map((f) => f.id) });
     if (failing.length) {
       const patch = diffSinceSnapshot(app);
-      writeFileSync(run.path("breaker.patch"), patch);
+      writeFileSync(run.path("private", "breaker.patch"), patch);
       writeFileSync(path, original);
       run.log.append("breaker.injected", { candidatesTried: tried.length, caughtBy: failing.map((f) => f.id) });
-      return {
+      const result = {
         summary: `fault ${tried.length} of ${sites.length} candidates is caught by ${failing.map((f) => f.id).join(", ")}`,
         // The ground truth. The Fixer is never shown this; the Judge and the Reporter use it.
         injected: { file: site.file, line: site.line, operator: site.operator, before: site.before, after: site.after },
@@ -177,6 +178,8 @@ export async function breaker(run, { work }, scoutResult) {
         candidatesTried: tried.length,
         candidatesFound: sites.length
       };
+      writeJsonAtomic(run.path("private", "breaker.json"), result);
+      return { symptom: result.symptom };
     }
     writeFileSync(path, original);
   }
@@ -193,7 +196,7 @@ export async function fixer(run, { work }, scoutResult, breakerResult) {
   const source = ensureSource(target);
   const deps = ensureDeps(target, source);
   const app = makeWorkspace(source, target.commit, join(work, "app"), deps);
-  applyPatch(app, run.path(breakerResult.patchFile));
+  applyPatch(app, run.path("private", "breaker.patch"));
   snapshotRepo(app, "current code");
 
   const symptom = breakerResult.symptom.map((s) => `$ ${s.command}\n${s.output}`).join("\n\n");
@@ -211,7 +214,7 @@ export async function fixer(run, { work }, scoutResult, breakerResult) {
 
   run.checkpointGuard("before model run");
   const timeoutSeconds = Math.max(60, Math.min(cfg.timeoutSeconds, run.secondsLeft() - 120));
-  const sandbox = lockedSandbox(app, cfg.writablePaths);
+  const sandbox = fixerSandbox(app, run.path("private"), cfg.writablePaths);
   const started = Date.now();
   let r;
   try {
@@ -273,7 +276,7 @@ export async function judge(run, { work }, scoutResult, breakerResult, fixerResu
   const { target } = run.state;
   const source = ensureSource(target);
   const deps = ensureDeps(target, source);
-  const breakerPatch = run.path(breakerResult.patchFile);
+  const breakerPatch = run.path("private", breakerResult.patchFile);
   const fixerPatch = run.path(fixerResult.patchFile);
   const fixerText = readFileSync(fixerPatch, "utf8");
   const checks = scoutResult.checks;
@@ -386,7 +389,7 @@ Lines removed from existing tests: ${judgeResult.removedTestLines?.length ?? 0}.
 SonarQube: ${judgeResult.sonar.status}${judgeResult.sonar.reason ? ` (${judgeResult.sonar.reason})` : ""}${judgeResult.sonar.gate ? `, gate ${judgeResult.sonar.gate}` : ""}.
 
 ## Files
-\`breaker.patch\`, \`fixer.patch\`, \`fixer.prompt.txt\`, \`steps/*.json\`, \`log.jsonl\`
+\`private/breaker.patch\`, \`fixer.patch\`, \`fixer.prompt.txt\`, \`steps/*.json\`, \`log.jsonl\`
 `;
   writeFileSync(run.path("REPORT.md"), md);
   return { summary: `report written: ${judgeResult.verdict}`, report: "REPORT.md" };

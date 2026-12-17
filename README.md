@@ -39,7 +39,7 @@ Needs Node 20+, git, and Tirion signed in (`~/.local/bin/tirion`). To skip the n
 - One fault per run so far.
 - The Breaker only keeps faults the existing tests already catch.
 - Omega warns that tool calls re-run on resume (there is no durable tool journal). That is safe here because every step is idempotent, but a step cut off mid-way does run again.
-- Reads are not confined, so the Fixer could in principle read the run folder that holds the Breaker's record of the fault.
+- The Breaker's record of the fault is kept in `runs/<id>/private/`, and the macOS kernel denies the Fixer any read of it (`test/isolation.test.mjs`). Other reads are not confined. With the current self-test Breaker, which edits app code, the Fixer could still compare its copy against the untouched target source, which is public.
 
 ## AI tools used
 
@@ -53,3 +53,5 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 |---|---|---|
 | Prototype crew (Scout, Breaker, Fixer, Judge, Reporter, log, limits) | none | Claude Code |
 | 001 SonarQube fixes: regexes, absolute tool paths, fixed PATH | `docs/build-log/001-sonar-fixes.prompt.md` | Tirion |
+| 002 Fixer isolation: private Breaker records, kernel-denied to the Fixer, canary test | `docs/build-log/002-fixer-isolation.prompt.md` | Tirion |
+| `.gitignore` lines for local self-check runs | none | Claude Code |

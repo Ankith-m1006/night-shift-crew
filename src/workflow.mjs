@@ -11,6 +11,7 @@ const NO_LIMIT = { timeoutMs: 6 * 60 * 60 * 1000 };
 
 function crewTools(run) {
   const prior = (name) => readJson(run.path("steps", `${name}.json`));
+  const privateBreaker = () => readJson(run.path("private", "breaker.json"));
   const member = (name, description, body) => tool({
     name, description, inputSchema: { runId: "string" }, annotations: NO_LIMIT,
     execute: async () => run.step(name, (ctx) => body(ctx))
@@ -19,8 +20,8 @@ function crewTools(run) {
     member("scout", "Map the target app and its checks.", (ctx) => scout(run, ctx)),
     member("breaker", "Inject one fault the target's tests catch.", (ctx) => breaker(run, ctx, prior("scout"))),
     member("fixer", "Have Tirion fix the failing checks and add a test.", (ctx) => fixer(run, ctx, prior("scout"), prior("breaker"))),
-    member("judge", "Rebuild, replay the fault and check the fix.", (ctx) => judge(run, ctx, prior("scout"), prior("breaker"), prior("fixer"))),
-    member("reporter", "Write the morning report.", (ctx) => reporter(run, ctx, prior("scout"), prior("breaker"), prior("fixer"), prior("judge")))
+    member("judge", "Rebuild, replay the fault and check the fix.", (ctx) => judge(run, ctx, prior("scout"), privateBreaker(), prior("fixer"))),
+    member("reporter", "Write the morning report.", (ctx) => reporter(run, ctx, prior("scout"), privateBreaker(), prior("fixer"), prior("judge")))
   ];
 }
 
