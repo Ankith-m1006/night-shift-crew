@@ -63,6 +63,16 @@ test('delivery expectations compare accepted receipts per recipient, independent
 });
 test('each repeat restores baseline and fault state but preserves faulted DB for recovery', async t => {
   const s = suite(t, { replies: [...good, ...good] });
+  let now = 1_700_000_000_000;
+  t.mock.method(Date, 'now', () => now);
+  const runPhase = s.harness.run.bind(s.harness);
+  s.harness.run = () => {
+    const obs = runPhase();
+    obs.outsideCalls.edge[0].timestamp = new Date(now + 12).toISOString();
+    for (const receipt of obs.outsideCalls.fake) receipt.timestamp = new Date(now + 37).toISOString();
+    now += 2000;
+    return obs;
+  };
   const [row] = await s.execute();
   assert.equal(row.result, 'as expected');
   assert.deepEqual(s.read().attempts, row.attempts);
@@ -70,8 +80,9 @@ test('each repeat restores baseline and fault state but preserves faulted DB for
     assert.deepEqual(Object.keys(evidence), ['healthy', 'faulted', 'recovery']);
     for (const [phase, { hosts, fake, edge }] of Object.entries(evidence)) {
       assert.deepEqual(hosts, [c.dependency]);
-      assert.deepEqual(fake, phase === 'faulted' ? [] : [{ host: c.dependency, channel: 'http', method: 'GET', path: '/[removed]', bodySha256: 'hash' }]);
+      assert.deepEqual(fake, phase === 'faulted' ? [] : [{ startOffsetMs: 37, host: c.dependency, channel: 'http', method: 'GET', path: '/[removed]', bodySha256: 'hash' }]);
       assert.equal(edge.length, 1);
+      assert.equal(edge[0].startOffsetMs, 12);
       assert.equal(edge[0].faultApplied, phase === 'faulted');
       assert.equal(edge[0].path, '/[removed]');
     }

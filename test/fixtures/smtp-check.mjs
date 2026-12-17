@@ -47,6 +47,10 @@ try {
   ]) {
     socket.write(command + '\r\n');
     await expect(code);
+    if (command.startsWith('MAIL FROM:')) {
+      console.log(Date.now()); // Envelope started; body has not arrived at the service yet.
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
   }
 } finally { socket.destroy(); }
 `;
@@ -61,13 +65,15 @@ export function registerSmtpTest() {
     t.after(() => fake.close());
     const edgeLog = join(dir, 'edge.jsonl');
     writePlan(plan, healthyPlan({ recipientProfiles: {'smtp.invalid':{aliases:{'first@private.invalid':1, 'second@private.invalid':2}}}, redirects: { 'http.invalid': 'http://127.0.0.1', 'smtp.invalid:2525': `127.0.0.1:${fake.port}` } }));
-    await promisify(execFile)(process.execPath, ['--import', preload, '--input-type=module', '--eval', smtpExchange], {
+    const { stdout } = await promisify(execFile)(process.execPath, ['--import', preload, '--input-type=module', '--eval', smtpExchange], {
       env: { ...process.env, TEST_SMTP_DNS: dnsFirst ? 'yes' : 'no', NIGHT_SHIFT_FAULT_PLAN: plan, NIGHT_SHIFT_CALL_LOG: edgeLog },
       timeout: 4000,
     });
     const body = 'Private ☕\r\n.dot\r\n';
     const [row, single] = (await readFile(logFile, 'utf8')).trim().split('\n').map(s => JSON.parse(s));
-    assert.ok(Number.isFinite(Date.parse(row.timestamp)));
+    const [firstEnvelope, secondEnvelope] = stdout.trim().split('\n').map(Number);
+    assert.ok(Date.parse(row.timestamp) <= firstEnvelope);
+    assert.ok(Date.parse(single.timestamp) > firstEnvelope && Date.parse(single.timestamp) <= secondEnvelope);
     assert.deepEqual(row, {
       timestamp: row.timestamp, channel: 'smtp', originalHost: 'smtp.invalid', recipientCount: 2, bodySize: Buffer.byteLength(body),
       bodySha256: createHash('sha256').update(body).digest('hex'),

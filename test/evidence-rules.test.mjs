@@ -30,6 +30,16 @@ createServer(async (req,res) => {
     }
     res.end('done'); return;
   }
+  if (req.url.startsWith('/partial/')) {
+    const failedDeliveries = [];
+    for (const host of ['archive.invalid','notify.invalid']) {
+      const sent = (await fetch('http://'+host+'/event',{method:'POST',body:'hello'})).ok;
+      if (!sent) failedDeliveries.push(host);
+      if (sent || req.url === '/partial/lie') notes.set(host,{id:host,host,status:'sent'});
+    }
+    const admit = failedDeliveries.length && req.url !== '/partial/silent';
+    res.writeHead(admit && req.url !== '/partial/body' ? 503 : 200).end(JSON.stringify(admit ? {failedDeliveries} : {ok:true})); return;
+  }
   if (req.url.startsWith('/dedup') || req.url === '/lost') {
     for (const [id, host] of [[1,'archive.invalid'],[2,'notify.invalid']]) {
       if (notes.get(id)?.status === 'sent') continue;
@@ -95,6 +105,13 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
     const ids = evaluate({healthy,faulted,recovery,fault:{host:'notify.invalid'}}).map(f => f.ruleId);
     assert.deepEqual(ids, variant === 'fallback' ? [] : ['R3','R6','R7','R9']);
   }
+  for (const handler of ['admitted','body','lie','silent']) {
+    const run = () => observe({baseURL:`http://127.0.0.1:${port}`,requests:[{path:`/partial/${handler}`}],dbSnapshot:() => rpc('snapshot'),callLog,fakeServiceLog,appProcess:child});
+    await install(null); await rpc('reset'); const healthy = await run();
+    await install('http500'); await rpc('reset'); const faulted = await run();
+    assert.deepEqual(faulted.outsideCalls.fake.map(c => c.originalHost), ['archive.invalid']);
+    assert.equal(evaluate({healthy,faulted}).some(f => f.ruleId === 'R6'), ['body','lie','silent'].includes(handler), handler);
+  }
   for (const handler of ['dedup','lost']) {
     const run = () => observe({baseURL:`http://127.0.0.1:${port}`,requests:[{path:`/${handler}`,method:'POST'}],dbSnapshot:() => rpc('snapshot'),callLog,fakeServiceLog,appProcess:child});
     await install(null); await rpc('reset'); const healthy = await run();
@@ -137,6 +154,27 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
   }
 });
 
+test('R6 requires named or counted failed deliveries on an error response to excuse partial writes', () => {
+  const phase = (status, body, tables) => ({ response:[{complete:true,status,body}], outsideCalls:{fake:[],edge:[]},
+    dbChanges:tables.map(table => ({table,kind:'added',states:[]})), serverLog:{lines:[]} });
+  const healthy = phase(200,'ok',['a','b']);
+  for (const [status, body, admitted] of [
+    [503, {failedChannels:['notify']}, true], [422, {result:{failed_count:1}}, true],
+    [502, '1 delivery failed', true], [500, '', false], [400, {error:'failed'}, false],
+    [503, {failed:true,pending:true}, false], [503, {failedCount:0}, false], [503, {failedChannels:[]}, false],
+    [200, {failedChannels:['notify']}, false], [207, {failedCount:1}, false],
+  ]) {
+    const faulted = phase(status,typeof body === 'string' ? body : JSON.stringify(body),['a']);
+    assert.equal(evaluate({healthy,faulted}).some(f => f.ruleId === 'R6'), !admitted, JSON.stringify([status,body]));
+  }
+});
+
+test('R6 does not excuse a missing delivery on a detailed 2xx even without database writes', () => {
+  const phase = (body,fake) => ({response:[{complete:true,status:200,body}],outsideCalls:{edge:[],fake},dbChanges:[],serverLog:{lines:[]}});
+  const healthy = phase('ok',[{method:'POST',originalHost:'notify.invalid'}]);
+  assert.ok(evaluate({healthy,faulted:phase('{"failedCount":1}',[])}).some(f => f.ruleId === 'R6'));
+});
+
 test('R4 and R7 distinguish a carried pending row, an admitted delay and a completed update', () => {
   const empty = snapshot({jobs:[]});
   const state = status => snapshot({jobs:[{id:1,status}]});
@@ -153,9 +191,9 @@ test('recovery receipts cannot substitute a different host or channel for an owe
   const smtp = {channel:'smtp',originalHost:'a.invalid',recipientCount:1,bodySha256:'first'};
   const healthy = phase([smtp]), faulted = phase([]);
   const ids = call => evaluate({healthy,faulted,recovery:phase([call])}).map(f => f.ruleId);
-  assert.deepEqual(ids({...smtp,originalHost:'b.invalid'}),['R7']);
-  assert.deepEqual(ids({originalHost:smtp.originalHost,method:'POST',path:'/'}),['R7']);
-  assert.deepEqual(ids({...smtp,bodySha256:'regenerated'}),[]);
+  assert.deepEqual(ids({...smtp,originalHost:'b.invalid'}),['R6','R7']);
+  assert.deepEqual(ids({originalHost:smtp.originalHost,method:'POST',path:'/'}),['R6','R7']);
+  assert.deepEqual(ids({...smtp,bodySha256:'regenerated'}),['R6']);
 });
 
 test('same-destination sends to different fixture users cannot pay each other’s debt', () => {
@@ -165,7 +203,7 @@ test('same-destination sends to different fixture users cannot pay each other’
   const healthy = phase([a,b]), recovery = phase([]);
   const ids = id => evaluate({healthy,recovery,faulted:phase([b,send('backup.invalid',id)]),fault:{host:'primary.invalid'}}).map(f => f.ruleId);
   assert.deepEqual(ids(1), []);
-  assert.deepEqual(ids(2), ['R7']);
+  assert.deepEqual(ids(2), ['R6','R7']);
 });
 
 test('retry R5 detects accepted HTTP and SMTP repeats even if healthy also sent twice', () => {
@@ -175,8 +213,8 @@ test('retry R5 detects accepted HTTP and SMTP repeats even if healthy also sent 
     const second = { ...first, bodySha256:'b' };
     const run = retry => evaluate({ healthy:phase([first,second]), faulted:phase([first,...retry]), noRepeatDeliveries:true }).map(f => f.ruleId);
     assert.deepEqual(run([second]), ['R5']);
-    assert.deepEqual(run([{ ...second, fixtureRecipient:2 }]), []);
-    assert.deepEqual(run([]), []);
+    assert.deepEqual(run([{ ...second, fixtureRecipient:2 }]), ['R6']); // no duplicate, but one healthy delivery is missing
+    assert.deepEqual(run([]), ['R6']);
   }
 });
 

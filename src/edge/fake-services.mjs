@@ -93,7 +93,7 @@ export async function startFakeSmtp({ port = 0, logFile, originalHost = null, pl
     socket.on("close", () => sockets.delete(socket));
     socket.on("error", () => socket.destroy());
     let pending = Buffer.alloc(0);
-    let address, mail = false, recipientCount = 0, bodySize = 0, hash = null;
+    let address, timestamp, mail = false, recipientCount = 0, bodySize = 0, hash = null;
     const reply = text => socket.write(text + "\r\n");
     reply("220 localhost fake SMTP ready");
     socket.on("data", chunk => {
@@ -118,7 +118,7 @@ export async function startFakeSmtp({ port = 0, logFile, originalHost = null, pl
             bodySize += line.length + 2;
             continue;
           }
-          const entry = { timestamp: new Date().toISOString(), channel: 'smtp', originalHost, recipientCount, bodySize, bodySha256: hash.digest("hex") };
+          const entry = { timestamp, channel: 'smtp', originalHost, recipientCount, bodySize, bodySha256: hash.digest("hex") };
           try {
             const profile = health.check('plan', () => forHost(readPlan(planPath).recipientProfiles, originalHost));
             if (recipientCount === 1) Object.assign(entry, identify(profile, address));
@@ -137,7 +137,7 @@ export async function startFakeSmtp({ port = 0, logFile, originalHost = null, pl
         }
         const command = line.toString("latin1");
         if (/^(EHLO|HELO)\s/i.test(command)) reply("250 localhost");
-        else if (/^MAIL FROM:/i.test(command)) { mail = true; recipientCount = 0; reply("250 OK"); }
+        else if (/^MAIL FROM:/i.test(command)) { timestamp = new Date().toISOString(); mail = true; recipientCount = 0; reply("250 OK"); }
         else if (mail && /^RCPT TO:/i.test(command)) {
           recipientCount++;
           address = recipientCount === 1 ? /^RCPT TO:\s*<([^<>\s]+)>(?:\s|$)/i.exec(command)?.[1] : undefined;

@@ -1,0 +1,26 @@
+tirion: session sess_b2903c229bbb092c
+tool: list_dir · .
+tool: glob · **/*brief*
+tool: grep · R6|part e|healthy-call
+tool: shell · ls src/judge test docs/build-log && cat src/judge/evidence-rules.mjs test/evidence-rules.test.mjs && head -40 docs/cases.md
+tool: grep · outsideCalls|partE
+tool: glob · **/*04f90e95*
+tool: shell · cat src/judge/observe.mjs && sed -n '57,145p;205,221p' test/evidence-rules.test.mjs && head -10 docs/cases.md && date +%F
+tool: grep · outsideCalls\.(edge|fake)|healthyCalls
+tool: shell · cat src/bad-night/fix-replay.mjs src/bad-night/case-evidence.mjs test/fix-replay.test.mjs && ls runs/rejudge-04f90e95-0ba6-4f11-a9dd-4ae7d2f53b1f
+tool: shell · head -45 runs/rejudge-04f90e95-0ba6-4f11-a9dd-4ae7d2f53b1f/FIX-REPORT.md && ls runs/rejudge-04f90e95-0ba6-4f11-a9dd-4ae7d2f53b1f/replay/original/cases && cat package.json
+tool: shell · node -e 'for(const side of ["original","fixed"]){const a=require(`./runs/rejudge-04f90e95-0ba6-4f11-a9dd-4ae7d2f53b1f/replay/${side}/cases/scheduled-two-recipients-telegram-down.json`); for(const t of a.attempts){const h=t.evidence.healthy; console.log(side,t.result,h.edge.map(x=>[x.protocol,x.method,x.host,x.port,x.phase].join(":")),h.fake.length);console.log(h.dbChanges.map(d=>[d.table,d.states]));}}' && cat package.json
+tool: shell · node -e 'for(const side of ["original","fixed"]){const a=require(`./runs/rejudge-04f90e95-0ba6-4f11-a9dd-4ae7d2f53b1f/replay/${side}/cases/scheduled-two-recipients-telegram-down.json`); const h=a.attempts[0].evidence.healthy;console.log(side,h.edge.filter(x=>x.host==="127.0.0.1").map(x=>x.method+" "+x.path),h.edge.find(x=>x.protocol?.startsWith("dns")));}'
+tool: grep · loopback|isLocalhost|fixtureRecipient|snapshot\(
+tool: shell · sed -n '145,210p' test/evidence-rules.test.mjs && sed -n '32,44p' src/edge/preload.mjs && cat src/edge/fake-services.mjs | head -65 && git status --short
+tool: apply_patch · src/bad-night/fix-replay.mjs
+tool: apply_patch · src/judge/observe.mjs
+tool: shell · files=(); for f in test/*.test.mjs; do [[ $f == test/isolation.test.mjs ]] || files+=("$f"); done; node --test "${files[@]}" > /tmp/night-shift-022-tests.log; result=$?; grep -A18 '^not ok' /tmp/night-shift-022-tests.log; tail -12 /tmp/night-shift-022-tests.log; exit $result
+tool: shell · files=(); for f in test/*.test.mjs; do [[ $f == test/isolation.test.mjs ]] || files+=("$f"); done; node --test "${files[@]}" > /tmp/night-shift-022-tests.log; result=$?; grep -A18 '^not ok' /tmp/night-shift-022-tests.log; tail -12 /tmp/night-shift-022-tests.log; exit $result · failed: exit 1
+tool: shell · tail -130 /tmp/night-shift-022-tests.log
+tool: read_slice · test/evidence-rules.test.mjs
+tool: apply_patch · src/judge/evidence-rules.mjs
+tool: shell · files=(); for f in test/*.test.mjs; do [[ $f == test/isolation.test.mjs ]] || files+=("$f"); done; node --test "${files[@]}"
+tool: shell · node --test test/case-requests.test.mjs test/cases.test.mjs test/crew.test.mjs test/edge.test.mjs test/evidence-rules.test.mjs test/fix-checks.test.mjs test/fix-replay.test.mjs test/fix-verdict.test.mjs test/harness-lifecycle.test.mjs test/harness.test.mjs test/limit-flags.test.mjs test/neutral-replies.test.mjs test/order.test.mjs test/private-cleanup.test.mjs test/recorder.test.mjs test/replay-from.test.mjs test/runlog.test.mjs test/scout-static.test.mjs test/tools.test.mjs
+tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+tirion: completed in 3m 32s · 22 tool calls · 1 failed · 6 files · gpt-6.2-astra · 632,745 input and 5,705 output tokens · $0.78 · session sess_b2903c229bbb092c

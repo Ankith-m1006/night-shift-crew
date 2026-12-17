@@ -68,6 +68,8 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
     secrets.push(local.NEXT_PUBLIC_SUPABASE_ANON_KEY, local.SUPABASE_SERVICE_ROLE_KEY, local.DATABASE_URL, decodeURIComponent(new URL(local.DATABASE_URL).password));
     const staticMap = { hosts: { external: httpHosts, env: [...Object.keys(local), ...serviceNames, 'SMTP_HOST', 'SMTP_PORT'] } };
     const { env, dummySecrets, smtpHost, smtpPort } = await buildEnv({ workspace, staticMap, baseUrl: pronto.baseUrl, backendEnv: local });
+    const backendUrl = new URL(env.NEXT_PUBLIC_SUPABASE_URL);
+    const backendEndpoint = { host: backendUrl.hostname, port: Number(backendUrl.port || (backendUrl.protocol === 'https:' ? 443 : 80)) };
     secrets.push(...dummySecrets);
     const serviceEnv = Object.fromEntries(serviceNames.map(name => {
       if (!dummySecrets.includes(env[name])) throw stageError('dummy credentials');
@@ -133,7 +135,7 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
       obs.serverLog = { alive: server.alive(), captured: true, lines: server.logLines(mark) };
       return obs;
     }
-    return { restore, setPlan, run, close, dummySecrets, redact };
+    return { restore, setPlan, run, close, dummySecrets, redact, backendEndpoint };
   } catch (err) {
     // Keep the primary failure even if restoring the pre-seed state also fails.
     const failure = stageError(stage);

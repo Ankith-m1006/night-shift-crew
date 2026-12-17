@@ -13,14 +13,22 @@ const twice = row => row?.attempts?.length === 2;
 // destinations and the distinction between attempted (edge) and actually
 // received (fake) calls. As in evidence-rules, regenerated message IDs and
 // timestamps are not distinct calls, so payload hashes are not identities.
-function healthyCalls(attempt, host) {
+function healthyCalls(attempt, host, backend) {
   const h = attempt.evidence?.healthy;
+  // Per-channel bookkeeping in rejudge-04f90e95 changed the DB POST count.
+  // Only the configured backend is bookkeeping; other loopback peers count.
+  const local = c => backend && c.host === backend.host && c.port === backend.port;
+  const calls = Array.isArray(h?.edge) && h.edge.filter(c => c.protocol !== 'dns');
+  const edge = calls && calls.filter(c => !local(c));
   if (!['not as expected', 'as expected'].includes(attempt.result) || !Array.isArray(h?.fake) ||
-      !Array.isArray(h.edge) || !h.edge.some(c => c.host === host && c.faultApplied === false) ||
+      !edge || !edge.some(c => c.host === host && c.faultApplied === false) ||
       !h.fake.some(c => c.host === host)) return null;
   const keys = rows => rows.map(r => JSON.stringify(r)).sort();
-  return [keys(h.edge.map(c => [c.host, c.protocol, c.port, c.method, c.path, c.status, c.errorCode, c.faultApplied])),
-    keys(h.fake.map(c => [c.host, c.channel, c.method, c.path]))];
+  const edgeKey = c => [c.host, c.port, c.protocol, c.method, c.path, c.status, c.errorCode, c.faultApplied];
+  const excluded = calls.filter(local);
+  return { outside: [keys(edge.map(edgeKey)),
+    keys(h.fake.map(c => [c.host, c.channel, c.method, c.path, c.fixtureRecipient]))],
+    backend: { calls: keys(excluded.map(edgeKey)), writes: excluded.filter(c => ['POST', 'PATCH', 'PUT', 'DELETE'].includes(c.method)).length } };
 }
 
 // A fixture recipient is a stable identity. Without one, distinct payloads
@@ -75,11 +83,16 @@ export async function replayProof({ ctx, caseDef, evidence, source, deps, patchF
 
   openHarness ??= (await import('./pronto-cases.mjs')).openHarness;
   const cases = faults.map(fault => fault === caseDef.fault ? caseDef : { ...caseDef, id: `${caseDef.id}-${fault}`, fault });
+  const endpoints = {};
   async function replay(label) {
     const run = { dir: ctx.dir, config: ctx.config, log: ctx.log,
       path: (...parts) => ctx.path('replay', label, ...parts), checkpointGuard: where => ctx.checkpointGuard(`${label} replay: ${where}`) };
     return runCases({ cases, run, alwaysRepeat: true,
-      openHarness: opts => openHarness({ ...opts, source, deps, patchFile: label === 'fixed' ? patchFile : basePatch }) });
+      openHarness: async opts => {
+        const harness = await openHarness({ ...opts, source, deps, patchFile: label === 'fixed' ? patchFile : basePatch });
+        endpoints[label] = harness.backendEndpoint;
+        return harness;
+      } });
   }
   let original, fixed;
   try {
@@ -93,8 +106,17 @@ export async function replayProof({ ctx, caseDef, evidence, source, deps, patchF
   const failures = comparisons.filter(row => !row.pass);
   const d = { pass: !failures.length, reason: failures.length ? failures.map(r => r.reason).join(' ') : 'Confirmed repair; no fault gained findings or lost deliveries.', faults: comparisons };
   const i = cases.indexOf(caseDef);
-  const calls = [...original[i].attempts, ...fixed[i].attempts].map(a => healthyCalls(a, caseDef.dependency));
-  const e = twice(original[i]) && twice(fixed[i]) && calls.every(c => c && isDeepStrictEqual(c, calls[0])) ?
+  const before = original[i].attempts.map(a => healthyCalls(a, caseDef.dependency, endpoints.original));
+  const after = fixed[i].attempts.map(a => healthyCalls(a, caseDef.dependency, endpoints.fixed));
+  const calls = [...before, ...after];
+  const e = twice(original[i]) && twice(fixed[i]) && calls.every(c => c && isDeepStrictEqual(c.outside, calls[0].outside)) ?
     pass('All four healthy runs succeeded with matching outside calls.') : fail('Healthy flow did not succeed twice on both versions with matching recorded outside calls.');
+  for (const [j, a] of before.entries()) {
+    const b = after[j];
+    if (!a || !b || isDeepStrictEqual(a.backend, b.backend)) continue;
+    (e.backendDifferences ??= []).push({ attempt: j + 1, original: a.backend, fixed: b.backend });
+    const label = a.backend.writes === b.backend.writes ? 'backend calls differ; writes' : 'backend writes differ';
+    e.reason += ` Attempt ${j + 1}: ${label}: original ${a.backend.writes}, fixed ${b.backend.writes} (${a.backend.calls.length} vs ${b.backend.calls.length} calls).`;
+  }
   return { d, e };
 }

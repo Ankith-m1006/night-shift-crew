@@ -8,7 +8,7 @@ function canonical(value) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort(compareStrings).map(k => [k, canonical(value[k])]));
   return value;
 }
-const hash = value => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+export const hashObservation = value => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 
 // Adapter enumerates ALL tables as {table: Map<primaryKey,row> | rowWithId[]}.
 export function snapshot(tables) {
@@ -17,7 +17,7 @@ export function snapshot(tables) {
     const rows = Array.from(entries, ([id, row]) => {
       if (id == null) throw Error(`Missing row identity in ${table}`);
       const content = Object.fromEntries(Object.entries(row).filter(([key]) => !/^(id|(?:created|updated)(?:_at|At)|timestamp)$/i.test(key)));
-      return { id, hash: hash(row), contentHash: hash(content), states: Object.entries(content).filter(([k, v]) => /(?:^|_)(state|status)$/i.test(k) && /^(sent|confirmed|pending|failed)$/i.test(v)).map(([, v]) => v) };
+      return { id, hash: hashObservation(row), contentHash: hashObservation(content), ...(typeof row.host === 'string' && { deliveryHostHash: hashObservation(row.host) }), states: Object.entries(content).filter(([k, v]) => /(?:^|_)(state|status)$/i.test(k) && /^(sent|confirmed|pending|failed)$/i.test(v)).map(([, v]) => v) };
     });
     return [table, { count: rows.length, rows }];
   }));

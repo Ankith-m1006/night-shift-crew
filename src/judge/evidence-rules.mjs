@@ -1,4 +1,4 @@
-import { changes } from './observe.mjs';
+import { changes, hashObservation } from './observe.mjs';
 import { compareStrings } from '../util/order.mjs';
 import { isDeepStrictEqual as equal } from 'node:util';
 
@@ -17,13 +17,35 @@ export const ruleExpectations = Object.freeze({
 const ok = status => status >= 200 && status < 300;
 const write = c => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.method);
 const key = c => JSON.stringify([c.originalHost ?? c.host, c.method, c.path]);
-const problem = /\b(errors?|failed|not[ _-]sent|retry|pending)\b/i;
+const problem = /\b(errors?|failures?|failed|not[ _-]sent|retry|pending)\b/i;
 function admits(body, pattern = problem) {
   function inspect(v) {
     if (typeof v === 'string') return pattern.test(v);
-    return v && typeof v === 'object' && Object.entries(v).some(([k, x]) => (pattern.test(k) && !!x) || inspect(x));
+    return v && typeof v === 'object' && Object.entries(v).some(([k, x]) => (pattern.test(k.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ')) && (Array.isArray(x) ? x.length > 0 : !!x)) || inspect(x));
   }
   try { return !!inspect(JSON.parse(body)); } catch { return pattern.test(body); }
+}
+// A failure word or HTTP error alone says nothing about *which* work failed.
+function admitsPartialDelivery(r) {
+  if (!r.complete || r.truncated || !(r.status >= 400 && r.status < 600)) return false;
+  const named = value => typeof value === 'string' && /\S/.test(value) && !/^(?:none|null|unknown|false|true|failed|error|pending|retry|\d+)$/i.test(value.trim());
+  const count = value => Number.isSafeInteger(value) && value > 0;
+  const namedEntry = value => named(value) || ['channel', 'host', 'recipient', 'delivery'].some(k => named(value?.[k]));
+  const detailedText = value => /(?:^|\s)[1-9]\d* (?:deliver(?:y|ies)|channels?|recipients?|sends?) failed\b/i.test(value) ||
+    named(value.match(/\bfailed (?:deliveries|channels|recipients|sends?):\s*([a-z][\w.-]*)/i)?.[1]);
+  function inspect(value) {
+    if (typeof value === 'string') return detailedText(value);
+    if (!value || typeof value !== 'object') return false;
+    return Object.entries(value).some(([key, detail]) => {
+      const field = key.toLowerCase().replaceAll('_', '').replaceAll('-', '');
+      if (/^failed(delivery|channel|recipient|send)$/.test(field) && namedEntry(detail)) return true;
+      if (/^failed(?:deliver(?:y|ies)|channels?|recipients?|sends?)?count$/.test(field) && count(detail)) return true;
+      if (/^failed(?:deliveries|channels|recipients|sends)?$/.test(field) &&
+          (count(detail) || (Array.isArray(detail) && detail.some(namedEntry)))) return true;
+      return inspect(detail);
+    });
+  }
+  try { return inspect(JSON.parse(r.body)); } catch { return detailedText(r.body); }
 }
 function success(r, redirects = false) {
   return r?.complete && !r.truncated && !admits(r.body) && (ok(r.status) || (redirects && [301,302,303,307,308].includes(r.status) && /\/(success|complete|confirmation)\/?(?:[?#].*)?$/i.test(r.headers.location ?? '')));
@@ -131,7 +153,8 @@ export function evaluate({ healthy: h, faulted: f, recovery, noRepeatDeliveries 
   if (target) failedHosts.add(target);
   const healthyCalls = groups(h.outsideCalls.edge.filter(c => (ok(c.status) && write(c)) ||
     (['tcp:', 'tls:'].includes(c.protocol) && !c.errorCode && c.phase === 'finished')), key);
-  const unfulfilled = owedDeliveries(sends(h), sends(f), failedHosts).filter(c => {
+  const owed = owedDeliveries(sends(h), sends(f), failedHosts);
+  const unfulfilled = owed.filter(c => {
     const host = c.originalHost ?? c.host;
     if ((target && host !== target) || !healthyCalls.has(key(c))) return false;
     const attempts = f.outsideCalls.edge.filter(e => key(e) === key(c));
@@ -150,8 +173,23 @@ export function evaluate({ healthy: h, faulted: f, recovery, noRepeatDeliveries 
   const dbProof = { 'healthy.dbChanges': h.dbChanges, 'faulted.dbChanges': f.dbChanges };
   if (claimed && ok(fr.status) && missing) add('R4','high','The successful response is missing a baseline database write.', { ...dbProof, 'faulted.response': fr });
   const pending = writes(f).some(d => d.states.some(s => /^(pending|failed)$/i.test(s)));
-  const marked = writes(f).some(d => d.states.some(s => /^(sent|confirmed)$/i.test(s)) && writes(h).some(b => unit(b) === unit(d) && b.contentHash === d.contentHash));
-  if (baseline && !pending && ((missing && shared) || (missed && marked))) add('R6','high','The flow left partial work or recorded completion without delivery.', { ...dbProof, ...(missed && marked ? proof() : {}) });
+  const admitted = f.response.some(admitsPartialDelivery);
+  const marked = writes(f).filter(d => d.states.some(s => /^(sent|confirmed)$/i.test(s)));
+  // Without a destination on the row, count completed records against
+  // accepted sends; a successful sibling alone cannot prove a false claim.
+  const byHost = c => hashObservation(c.originalHost ?? c.host ?? null);
+  const hostClaims = groups(marked.filter(d => d.deliveryHostHash), d => d.deliveryHostHash);
+  const accepted = groups(sends(f), byHost);
+  const baselineClaims = marked.filter(d => writes(h).some(b => unit(b) === unit(d) && b.contentHash === d.contentHash));
+  const falseCompletion = owed.length && (baselineClaims.length > sends(f).length || owed.some(c => {
+    const host = byHost(c);
+    return (hostClaims.get(host)?.length ?? 0) > (accepted.get(host)?.length ?? 0);
+  }));
+  // Even a detailed 2xx is not a failure acknowledgement for R6. Keep the
+  // broader body-based success heuristic for the other rules.
+  const silentLoss = !admitted && owed.length && f.response.length === h.response.length && ok(fr?.status) &&
+    f.response.every(r => (r.complete && !r.truncated && ok(r.status)) || success(r, true));
+  if (baseline && (falseCompletion || silentLoss || (!pending && !admitted && missing && shared))) add('R6','high','The flow left partial work or recorded completion without delivery.', { ...dbProof, ...(falseCompletion || silentLoss ? proof() : {}) });
 
   for (const [name, obs] of [['faulted', f], ['recovery', recovery]]) {
     if (!obs) continue;

@@ -1,13 +1,17 @@
 // Project only call metadata into the public report, never bodies or headers.
-export function caseEvidence({ outsideCalls, dbChanges = [], serverLog = {} }, redact = value => value) {
+export function caseEvidence({ outsideCalls, dbChanges = [], serverLog = {} }, redact = value => value, phaseStartedAt) {
+  const startOffsetMs = c => {
+    const offset = Date.parse(c.timestamp) - phaseStartedAt;
+    return Number.isFinite(offset) ? offset : null;
+  };
   const text = value => typeof value === 'string' ? redact(value) : null;
   const fake = outsideCalls.fake.map(c => ({
-    channel: c.channel ?? 'http', host: text(c.originalHost ?? c.host),
+    startOffsetMs: startOffsetMs(c), channel: c.channel ?? 'http', host: text(c.originalHost ?? c.host),
     method: text(c.method), path: text(c.path), bodySha256: text(c.bodySha256),
     ...((Number.isSafeInteger(c.fixtureRecipient) || (typeof c.fixtureRecipient === 'string' && /^[0-9a-f]{64}$/.test(c.fixtureRecipient))) && { fixtureRecipient: c.fixtureRecipient }),
   }));
   const edge = outsideCalls.edge.map(c => ({
-    host: text(c.host), protocol: text(c.protocol), port: c.port ?? null,
+    startOffsetMs: startOffsetMs(c), host: text(c.host), protocol: text(c.protocol), port: c.port ?? null,
     method: text(c.method), path: text(c.path), faultApplied: c.faultApplied === true,
     fault: text(c.fault), ruleId: text(c.ruleId), phase: text(c.phase),
     status: c.status ?? null, errorCode: text(c.errorCode),

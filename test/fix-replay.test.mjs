@@ -17,12 +17,12 @@ function setup(t, options = {}) {
       const fixed = patchFile === '/fix.patch';
       starts.push([source, deps, patchFile]);
       let faulted;
-      return { setPlan(c) { faulted = c?.fault; }, restore() { restores.push(fixed); }, close() { closed.push(fixed); }, redact: s => s,
+      return { backendEndpoint: { host: '127.0.0.1', port: 4242 }, setPlan(c) { faulted = c?.fault; }, restore() { restores.push(fixed); }, close() { closed.push(fixed); }, redact: s => s,
         run() {
           const host = def.dependency, path = fixed && options.changed ? '/other' : '/send';
           return { response: [{ status: faulted ? (options.newFinding && fixed && faulted === 'slow' ? 504 : !fixed && faulted === def.fault && !options.notReproduced ? 504 : 502) : 200, body: faulted ? 'failed' : 'ok', headers: {}, complete: true }],
             serverLog: { alive: true, lines: [] }, dbChanges: [], flowTimeoutMs: 1000, elapsedMs: 10,
-            appliedFaults: faulted ? [[host, faulted]] : [], outsideCalls: { edge: [{ host, path, faultApplied: !!faulted, fault: faulted }],
+            appliedFaults: faulted ? [[host, faulted]] : [], outsideCalls: !faulted && options.healthy ? options.healthy(host, fixed) : { edge: [{ host, path, faultApplied: !!faulted, fault: faulted }],
               fake: faulted ? (options.deliveries?.(faulted, fixed) ?? []) : [{ originalHost: host, path, bodySha256: 'digest' }] } };
         } };
     } };
@@ -54,6 +54,27 @@ test('changed healthy call fails e independently; missing original finding fails
   assert.ok(changed.d.pass); assert.ok(!changed.e.pass);
   const absent = await replayProof(setup(t, { notReproduced: true }).inputs);
   assert.ok(!absent.d.pass); assert.ok(absent.e.pass);
+});
+test('healthy proof ignores local bookkeeping and DNS but preserves outside retries and recipients', async t => {
+  for (const difference of ['bookkeeping', 'extra', 'missing', 'duplicate', 'recipient', 'loopback port', 'loopback host', 'edge retry']) {
+    const healthy = (host, fixed) => {
+      const db = { host: '127.0.0.1', port: 4242, method: 'POST', path: '/rest/v1/log' };
+      const call = { host, method: 'POST', path: '/send', status: 200, elapsedMs: fixed ? 8 : 15 };
+      const edge = fixed ? [call, db, db, { host, protocol: 'dns' }] : [db, call];
+      if (fixed && difference === 'edge retry') edge.push(call);
+      if (fixed && difference === 'loopback port') edge.push({ ...db, port: 4243 });
+      if (fixed && difference === 'loopback host') edge.push({ ...db, host: 'localhost' });
+      const receipt = { ...call, fixtureRecipient: (fixed && difference === 'recipient' ? 'a' : 'b').repeat(64) };
+      const fake = [receipt];
+      if ((difference === 'extra' && fixed) || (difference === 'missing' && !fixed)) fake.push({ ...receipt, path: '/other' });
+      if (difference === 'duplicate' && fixed) fake.push(receipt);
+      return { edge, fake };
+    };
+    const { e } = await replayProof(setup(t, { healthy }).inputs);
+    assert.equal(e.pass, difference === 'bookkeeping', difference);
+    assert.match(e.reason, /backend writes differ: original 1, fixed 2/);
+    assert.deepEqual(e.backendDifferences.map(d => [d.attempt, d.original.writes, d.fixed.writes]), [[1, 1, 2], [2, 1, 2]]);
+  }
 });
 test('lost fault-time receipt fails d and quotes both lists, but dropping a duplicate passes', async t => {
   const receipt = bodySha256 => ({ host: 'secondary.invalid', method: 'POST', path: '/messages', bodySha256 });

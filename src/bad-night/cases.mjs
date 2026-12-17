@@ -40,9 +40,10 @@ async function attempt(c, h, signal, run) {
   const evidence = {};
   async function observePhase() {
     signal?.throwIfAborted();
+    const phaseStartedAt = Date.now();
     const obs = await h.run(flow);
     signal?.throwIfAborted();
-    evidence[phase] = caseEvidence(obs, h.redact);
+    evidence[phase] = caseEvidence(obs, h.redact, phaseStartedAt);
     return obs;
   }
   try {
