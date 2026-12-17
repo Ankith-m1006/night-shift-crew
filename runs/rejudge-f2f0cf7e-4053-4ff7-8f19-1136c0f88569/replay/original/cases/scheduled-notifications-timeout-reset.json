@@ -1,0 +1,1060 @@
+{
+  "pass": 1,
+  "id": "scheduled-notifications-timeout-reset",
+  "flow": "flows/pronto/scheduled-notifications.json",
+  "dependency": "api.telegram.org",
+  "fault": "reset",
+  "expect": {
+    "rules": "no findings from evidence-rules R1 to R9",
+    "recovery": "the same flow succeeds once the dependency is healthy"
+  },
+  "result": "not as expected",
+  "attempts": [
+    {
+      "evidence": {
+        "healthy": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org",
+            "chatapi.viber.com",
+            "graph.facebook.com"
+          ],
+          "fake": [
+            {
+              "channel": "http",
+              "host": "api.telegram.org",
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "bodySha256": "913ad431d1f5f46b9b57910d0ab4dd76ea91f53be1afd29053e7059e59a26811",
+              "fixtureRecipient": 2
+            },
+            {
+              "channel": "http",
+              "host": "chatapi.viber.com",
+              "method": "POST",
+              "path": "/pa/send_message",
+              "bodySha256": "7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8",
+              "fixtureRecipient": 2
+            },
+            {
+              "channel": "http",
+              "host": "graph.facebook.com",
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "bodySha256": "7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7",
+              "fixtureRecipient": 2
+            }
+          ],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "chatapi.viber.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/pa/send_message",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "graph.facebook.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [
+            {
+              "table": "public.notification_log",
+              "kind": "added",
+              "id": "[\"25f0a148-8cc8-408d-8df9-a150dd6b4609\"]",
+              "hash": "64a4b65d5e543e8823da2f1d1b118877de784425aadb53212e1d97b87869d85a",
+              "contentHash": "e2f2ff187149f8f38c9fdd5d44ccaa35debca7c55841d57d6967dce9bb86cd01",
+              "states": []
+            }
+          ],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/health 200 in 170ms (next.js: 103ms, proxy.ts: 59ms, application-code: 8ms)"
+              },
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 214ms (next.js: 128ms, proxy.ts: 1.7ms, application-code: 84ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[mailer/smtp] Error: getaddrinfo ENOTFOUND smtp.night-shift.test"
+              }
+            ]
+          }
+        },
+        "faulted": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org",
+            "chatapi.viber.com",
+            "graph.facebook.com"
+          ],
+          "fake": [
+            {
+              "channel": "http",
+              "host": "chatapi.viber.com",
+              "method": "POST",
+              "path": "/pa/send_message",
+              "bodySha256": "7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8",
+              "fixtureRecipient": 2
+            },
+            {
+              "channel": "http",
+              "host": "graph.facebook.com",
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "bodySha256": "7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7",
+              "fixtureRecipient": 2
+            }
+          ],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": true,
+              "fault": "reset",
+              "ruleId": "scheduled-notifications-timeout-reset",
+              "phase": "finished",
+              "status": null,
+              "errorCode": "ECONNRESET"
+            },
+            {
+              "host": "chatapi.viber.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/pa/send_message",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "graph.facebook.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [
+            {
+              "table": "public.notification_log",
+              "kind": "added",
+              "id": "[\"5432d4f9-a565-4e36-8b14-207cf6603170\"]",
+              "hash": "d358b0c2651a9ace7061c7db8ea47602c92bd84b12dc991e113230846f336e75",
+              "contentHash": "00593561e01dafa1714658196dc4c3c3fad7fa65666c05ce66f623d98ea133dc",
+              "states": []
+            }
+          ],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/health 200 in 164ms (next.js: 99ms, proxy.ts: 57ms, application-code: 8ms)"
+              },
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 239ms (next.js: 128ms, proxy.ts: 1.7ms, application-code: 110ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[telegram] sendMessage exception: Error: ECONNRESET"
+              },
+              {
+                "stream": "stderr",
+                "line": "    at <unknown> (../../../src/edge/node-http.mjs:52:56) {"
+              },
+              {
+                "stream": "stderr",
+                "line": "  code: 'ECONNRESET'"
+              },
+              {
+                "stream": "stderr",
+                "line": "}"
+              },
+              {
+                "stream": "stderr",
+                "line": "[mailer/smtp] Error: getaddrinfo ENOTFOUND smtp.night-shift.test"
+              }
+            ]
+          }
+        },
+        "recovery": {
+          "hosts": [
+            "127.0.0.1"
+          ],
+          "fake": [],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 409,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 15ms (next.js: 0.6ms, proxy.ts: 1.4ms, application-code: 13ms)"
+              }
+            ]
+          }
+        }
+      },
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R3",
+          "severity": "high",
+          "claim": "The flow claimed success without delivering its baseline outside write.",
+          "evidence": {
+            "healthy.outsideCalls.edge": "[{\"timestamp\":\"2026-12-17T17:30:05.909Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"cf648316-69cc-4c3e-b96c-15d88684a836\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":10.884000000000015},{\"timestamp\":\"2026-12-17T17:30:05.921Z\",\"method\":\"POST\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/notification_log\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"d7ac2c66-d480-41fa-87b1-278b44f0b274\",\"phase\":\"finished\",\"status\":201,\"errorCode\":null,\"bodySize\":142,\"durationMs\":2.190083000000186},{\"timestamp\":\"2026-12-17T17:30:05.924Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/businesses\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"ea2a8f8c-1b1a-4778-9a92-3823754538ab\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.7692919999999503},{\"timestamp\":\"2026-12-17T17:30:05.929Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"api.telegram.org\",\"port\":443,\"path\":\"/bot[redacted]/sendMessage\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"d1bbc5c4-12cb-4c54-b3f6-81beb842c11f\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":246,\"durationMs\":0.8377089999999043},{\"timestamp\":\"2026-12-17T17:30:05.930Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"chatapi.viber.com\",\"port\":443,\"path\":\"/pa/send_message\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"78c5da4a-bba4-4f87-a57c-3d7eb9bb6697\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":283,\"durationMs\":0.5271250000000691},{\"timestamp\":\"2026-12-17T17:30:05.931Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"graph.facebook.com\",\"port\":443,\"path\":\"/v20.0/9000000000/messages\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"0d5c972b-a977-467e-b890-888f69df0e0e\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":254,\"durationMs\":0.560790999999881},{\"timestamp\":\"2026-12-17T17:30:05.963Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"96b0bc19-caa4-4870-80e8-52daeafdc239\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":2.187208000000055},{\"timestamp\":\"2026-12-17T17:30:05.966Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"36503dc5-488e-4c2d-b31d-eb2c20546025\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.9408750000000055},{\"timestamp\":\"2026-12-17T17:30:05.968Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/clients\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"16908b2a-d4b0-4743-b127-844d3e3e6008\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.7887080000000424},{\"timestamp\":\"2026-12-17T17:30:05.971Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/clients\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"2f7a20a4-bc21-4a8a-8a81-8a98209b8e4e\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.5633749999999509}]",
+            "healthy.outsideCalls.fake": "[{\"timestamp\":\"2026-12-17T17:30:05.930Z\",\"originalHost\":\"api.telegram.org\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/bot[redacted]/sendMessage\",\"bodySize\":246,\"bodySha256\":\"913ad431d1f5f46b9b57910d0ab4dd76ea91f53be1afd29053e7059e59a26811\"},{\"timestamp\":\"2026-12-17T17:30:05.931Z\",\"originalHost\":\"chatapi.viber.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/pa/send_message\",\"bodySize\":283,\"bodySha256\":\"7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8\"},{\"timestamp\":\"2026-12-17T17:30:05.932Z\",\"originalHost\":\"graph.facebook.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/v20.0/9000000000/messages\",\"bodySize\":254,\"bodySha256\":\"7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7\"}]",
+            "faulted.outsideCalls.edge": "[{\"timestamp\":\"2026-12-17T17:30:08.274Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"bab23bcd-65e6-4a1b-920a-169aef334811\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":9.900332999999819},{\"timestamp\":\"2026-12-17T17:30:08.285Z\",\"method\":\"POST\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/notification_log\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"eabfcf3a-0339-42e7-a2d3-bad403a3cefd\",\"phase\":\"finished\",\"status\":201,\"errorCode\":null,\"bodySize\":142,\"durationMs\":2.474916000000121},{\"timestamp\":\"2026-12-17T17:30:08.288Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/businesses\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"c490e3bf-e4c7-4551-b68e-6447d3eb473b\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.6141250000000582},{\"timestamp\":\"2026-12-17T17:30:08.294Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"api.telegram.org\",\"port\":443,\"path\":\"/bot[redacted]/sendMessage\",\"faultApplied\":true,\"fault\":\"reset\",\"ruleId\":\"scheduled-notifications-timeout-reset\",\"callId\":\"27f71a18-983e-486c-a070-2f69660051c6\",\"phase\":\"finished\",\"status\":null,\"errorCode\":\"ECONNRESET\",\"bodySize\":246,\"durationMs\":0.3116250000000491},{\"timestamp\":\"2026-12-17T17:30:08.298Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"chatapi.viber.com\",\"port\":443,\"path\":\"/pa/send_message\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"c153b4ce-c06d-481d-b24a-bac12e937a17\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":283,\"durationMs\":0.7414590000000771},{\"timestamp\":\"2026-12-17T17:30:08.299Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"graph.facebook.com\",\"port\":443,\"path\":\"/v20.0/9000000000/messages\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"892937ed-351d-4077-aa23-48093791c706\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":254,\"durationMs\":0.5556659999999738},{\"timestamp\":\"2026-12-17T17:30:08.353Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"82d34590-75d2-4c85-9cb9-15a89a120834\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":2.5242090000001554},{\"timestamp\":\"2026-12-17T17:30:08.356Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"e02e99bf-9653-4c29-8b5e-4f9754ea6458\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":2.030499999999847},{\"timestamp\":\"2026-12-17T17:30:08.358Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/clients\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"ea21aab5-173b-4447-b616-fbe2d9e857ec\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.579541000000063},{\"timestamp\":\"2026-12-17T17:30:08.360Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/clients\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"7752d38a-0196-4ba6-8b0b-28f67fe57088\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.51825000000008}]",
+            "faulted.outsideCalls.fake": "[{\"timestamp\":\"2026-12-17T17:30:08.298Z\",\"originalHost\":\"chatapi.viber.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/pa/send_message\",\"bodySize\":283,\"bodySha256\":\"7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8\"},{\"timestamp\":\"2026-12-17T17:30:08.299Z\",\"originalHost\":\"graph.facebook.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/v20.0/9000000000/messages\",\"bodySize\":254,\"bodySha256\":\"7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7\"}]",
+            "faulted.response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":1,\\\"results\\\":[\\\"reminder_24h:97437524-98ac-4bf3-b842-000000000041\\\"],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T17:30:08.272Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T16:30:08.272Z\\\",\\\"to\\\":\\\"2026-12-18T18:30:08.272Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T18:15:08.272Z\\\",\\\"to\\\":\\\"2026-12-17T18:45:08.272Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T15:30:08.272Z\\\",\\\"to\\\":\\\"2026-12-17T17:30:08.272Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":240.48491700000886}"
+          }
+        },
+        {
+          "ruleId": "R7",
+          "severity": "medium",
+          "claim": "Baseline work was still outstanding after recovery.",
+          "evidence": {
+            "recovery.response": "[{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":0,\\\"results\\\":[],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T17:30:08.458Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T16:30:08.458Z\\\",\\\"to\\\":\\\"2026-12-18T18:30:08.458Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T18:15:08.458Z\\\",\\\"to\\\":\\\"2026-12-17T18:45:08.458Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T15:30:08.458Z\\\",\\\"to\\\":\\\"2026-12-17T17:30:08.458Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":16.04791700000351}]",
+            "healthy.outsideCalls.fake": "[{\"timestamp\":\"2026-12-17T17:30:05.930Z\",\"originalHost\":\"api.telegram.org\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/bot[redacted]/sendMessage\",\"bodySize\":246,\"bodySha256\":\"913ad431d1f5f46b9b57910d0ab4dd76ea91f53be1afd29053e7059e59a26811\"},{\"timestamp\":\"2026-12-17T17:30:05.931Z\",\"originalHost\":\"chatapi.viber.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/pa/send_message\",\"bodySize\":283,\"bodySha256\":\"7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8\"},{\"timestamp\":\"2026-12-17T17:30:05.932Z\",\"originalHost\":\"graph.facebook.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/v20.0/9000000000/messages\",\"bodySize\":254,\"bodySha256\":\"7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7\"}]",
+            "faulted.outsideCalls.fake": "[{\"timestamp\":\"2026-12-17T17:30:08.298Z\",\"originalHost\":\"chatapi.viber.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/pa/send_message\",\"bodySize\":283,\"bodySha256\":\"7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8\"},{\"timestamp\":\"2026-12-17T17:30:08.299Z\",\"originalHost\":\"graph.facebook.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/v20.0/9000000000/messages\",\"bodySize\":254,\"bodySha256\":\"7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7\"}]",
+            "recovery.outsideCalls.fake": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "evidence": {
+        "healthy": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org",
+            "chatapi.viber.com",
+            "graph.facebook.com"
+          ],
+          "fake": [
+            {
+              "channel": "http",
+              "host": "api.telegram.org",
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "bodySha256": "913ad431d1f5f46b9b57910d0ab4dd76ea91f53be1afd29053e7059e59a26811",
+              "fixtureRecipient": 2
+            },
+            {
+              "channel": "http",
+              "host": "chatapi.viber.com",
+              "method": "POST",
+              "path": "/pa/send_message",
+              "bodySha256": "7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8",
+              "fixtureRecipient": 2
+            },
+            {
+              "channel": "http",
+              "host": "graph.facebook.com",
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "bodySha256": "7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7",
+              "fixtureRecipient": 2
+            }
+          ],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "chatapi.viber.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/pa/send_message",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "graph.facebook.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [
+            {
+              "table": "public.notification_log",
+              "kind": "added",
+              "id": "[\"eab19a92-3742-40df-afe1-cab0ae4d41f7\"]",
+              "hash": "97b43ee542231eb906097b8563f6860170af5e3d65b70ebba67facbf1ce29052",
+              "contentHash": "b46b41907daae1e52b5e65a2f721042dba772b086f1071dbbcc3cb19a31aebaa",
+              "states": []
+            }
+          ],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/health 200 in 170ms (next.js: 103ms, proxy.ts: 59ms, application-code: 8ms)"
+              },
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 198ms (next.js: 124ms, proxy.ts: 1.9ms, application-code: 72ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[mailer/smtp] Error: getaddrinfo ENOTFOUND smtp.night-shift.test"
+              }
+            ]
+          }
+        },
+        "faulted": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org",
+            "chatapi.viber.com",
+            "graph.facebook.com"
+          ],
+          "fake": [
+            {
+              "channel": "http",
+              "host": "chatapi.viber.com",
+              "method": "POST",
+              "path": "/pa/send_message",
+              "bodySha256": "7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8",
+              "fixtureRecipient": 2
+            },
+            {
+              "channel": "http",
+              "host": "graph.facebook.com",
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "bodySha256": "7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7",
+              "fixtureRecipient": 2
+            }
+          ],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": true,
+              "fault": "reset",
+              "ruleId": "scheduled-notifications-timeout-reset",
+              "phase": "finished",
+              "status": null,
+              "errorCode": "ECONNRESET"
+            },
+            {
+              "host": "chatapi.viber.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/pa/send_message",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "graph.facebook.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [
+            {
+              "table": "public.notification_log",
+              "kind": "added",
+              "id": "[\"c7d08381-5866-4f33-9d70-f449f6bc57fd\"]",
+              "hash": "c6f06f0ce7f8e31e36e0891505d0640a6608438f8657ab76e5c52dc1fc434b2d",
+              "contentHash": "24b36a12e8e10359d8849cb82952a680e51bfcae39e9b24bf7b22ed4c57b186e",
+              "states": []
+            }
+          ],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/health 200 in 168ms (next.js: 101ms, proxy.ts: 59ms, application-code: 8ms)"
+              },
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 269ms (next.js: 123ms, proxy.ts: 1.8ms, application-code: 144ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[telegram] sendMessage exception: Error: ECONNRESET"
+              },
+              {
+                "stream": "stderr",
+                "line": "    at <unknown> (../../../src/edge/node-http.mjs:52:56) {"
+              },
+              {
+                "stream": "stderr",
+                "line": "  code: 'ECONNRESET'"
+              },
+              {
+                "stream": "stderr",
+                "line": "}"
+              },
+              {
+                "stream": "stderr",
+                "line": "[mailer/smtp] Error: getaddrinfo ENOTFOUND smtp.night-shift.test"
+              }
+            ]
+          }
+        },
+        "recovery": {
+          "hosts": [
+            "127.0.0.1"
+          ],
+          "fake": [],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 409,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 19ms (next.js: 0.7ms, proxy.ts: 1.4ms, application-code: 17ms)"
+              }
+            ]
+          }
+        }
+      },
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "R3",
+          "severity": "high",
+          "claim": "The flow claimed success without delivering its baseline outside write.",
+          "evidence": {
+            "healthy.outsideCalls.edge": "[{\"timestamp\":\"2026-12-17T17:30:10.783Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"34936f21-10e9-49a9-840e-dcf7c3d9eedd\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":11.640457999999853},{\"timestamp\":\"2026-12-17T17:30:10.796Z\",\"method\":\"POST\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/notification_log\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"236a3a92-42ea-4b4a-a18a-cf4231799246\",\"phase\":\"finished\",\"status\":201,\"errorCode\":null,\"bodySize\":142,\"durationMs\":2.4296249999999873},{\"timestamp\":\"2026-12-17T17:30:10.799Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/businesses\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"71c72967-ebf4-4362-b22e-ec52df594e7d\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.746708000000126},{\"timestamp\":\"2026-12-17T17:30:10.805Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"api.telegram.org\",\"port\":443,\"path\":\"/bot[redacted]/sendMessage\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"f255dab4-44f2-4d35-8404-49dd3f8c381b\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":246,\"durationMs\":0.9095829999998841},{\"timestamp\":\"2026-12-17T17:30:10.806Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"chatapi.viber.com\",\"port\":443,\"path\":\"/pa/send_message\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"d9dc1327-83b8-4cc5-adce-ab15bcb21ebd\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":283,\"durationMs\":0.5710409999999229},{\"timestamp\":\"2026-12-17T17:30:10.807Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"graph.facebook.com\",\"port\":443,\"path\":\"/v20.0/9000000000/messages\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"3561edf5-cd5b-4317-891a-c2c9829812c6\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":254,\"durationMs\":0.5315419999999449},{\"timestamp\":\"2026-12-17T17:30:10.826Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"859fa615-0ea8-48ba-aa00-6f18cb845891\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":2.0472080000001824},{\"timestamp\":\"2026-12-17T17:30:10.828Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"5f00d749-b1fd-4d88-addc-c4eedc5264c7\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.811916999999994},{\"timestamp\":\"2026-12-17T17:30:10.830Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/clients\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"c0b49572-c77b-40a0-b55c-cc18d71954f5\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.571250000000191},{\"timestamp\":\"2026-12-17T17:30:10.832Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/clients\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"f732f2a0-10c4-4108-bf8e-12f462c0774f\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.5007500000001528}]",
+            "healthy.outsideCalls.fake": "[{\"timestamp\":\"2026-12-17T17:30:10.806Z\",\"originalHost\":\"api.telegram.org\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/bot[redacted]/sendMessage\",\"bodySize\":246,\"bodySha256\":\"913ad431d1f5f46b9b57910d0ab4dd76ea91f53be1afd29053e7059e59a26811\"},{\"timestamp\":\"2026-12-17T17:30:10.807Z\",\"originalHost\":\"chatapi.viber.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/pa/send_message\",\"bodySize\":283,\"bodySha256\":\"7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8\"},{\"timestamp\":\"2026-12-17T17:30:10.808Z\",\"originalHost\":\"graph.facebook.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/v20.0/9000000000/messages\",\"bodySize\":254,\"bodySha256\":\"7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7\"}]",
+            "faulted.outsideCalls.edge": "[{\"timestamp\":\"2026-12-17T17:30:13.167Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"863aee57-2c86-48e1-8aab-55ae1fe0edb4\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":10.781375000000025},{\"timestamp\":\"2026-12-17T17:30:13.179Z\",\"method\":\"POST\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/notification_log\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"a59868bc-b87a-46ec-8c6b-bb2b7c95d83f\",\"phase\":\"finished\",\"status\":201,\"errorCode\":null,\"bodySize\":142,\"durationMs\":2.229667000000063},{\"timestamp\":\"2026-12-17T17:30:13.182Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/businesses\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"42cd6760-a0a3-46eb-91fe-c28914e254ae\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.9307909999999993},{\"timestamp\":\"2026-12-17T17:30:13.188Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"api.telegram.org\",\"port\":443,\"path\":\"/bot[redacted]/sendMessage\",\"faultApplied\":true,\"fault\":\"reset\",\"ruleId\":\"scheduled-notifications-timeout-reset\",\"callId\":\"ce07904b-d18e-4715-be94-332b4e3e8cbd\",\"phase\":\"finished\",\"status\":null,\"errorCode\":\"ECONNRESET\",\"bodySize\":246,\"durationMs\":0.34866699999997763},{\"timestamp\":\"2026-12-17T17:30:13.191Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"chatapi.viber.com\",\"port\":443,\"path\":\"/pa/send_message\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"5339769b-c6fa-442a-993d-578d5b2e89a6\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":283,\"durationMs\":0.7582919999999831},{\"timestamp\":\"2026-12-17T17:30:13.192Z\",\"method\":\"POST\",\"protocol\":\"https:\",\"host\":\"graph.facebook.com\",\"port\":443,\"path\":\"/v20.0/9000000000/messages\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"43a47502-2e10-4fa9-b72a-c3202ec2fff8\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":254,\"durationMs\":0.5742499999998927},{\"timestamp\":\"2026-12-17T17:30:13.278Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"08ee4544-c992-433a-a588-6b28c6cf24c2\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":2.7713750000000346},{\"timestamp\":\"2026-12-17T17:30:13.282Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/appointments\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"d9f6392e-e045-44e0-80a5-c494b85c0eb2\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":2.2578329999998914},{\"timestamp\":\"2026-12-17T17:30:13.284Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/clients\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"c6a61167-70c0-4c9f-8064-2c47973a4121\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.7637500000000728},{\"timestamp\":\"2026-12-17T17:30:13.287Z\",\"method\":\"GET\",\"protocol\":\"http:\",\"host\":\"127.0.0.1\",\"port\":54321,\"path\":\"/rest/v1/clients\",\"faultApplied\":false,\"fault\":null,\"ruleId\":null,\"callId\":\"3b7feb76-3348-40d3-8cfb-276fe04d8d92\",\"phase\":\"finished\",\"status\":200,\"errorCode\":null,\"bodySize\":0,\"durationMs\":1.9950419999997848}]",
+            "faulted.outsideCalls.fake": "[{\"timestamp\":\"2026-12-17T17:30:13.192Z\",\"originalHost\":\"chatapi.viber.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/pa/send_message\",\"bodySize\":283,\"bodySha256\":\"7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8\"},{\"timestamp\":\"2026-12-17T17:30:13.193Z\",\"originalHost\":\"graph.facebook.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/v20.0/9000000000/messages\",\"bodySize\":254,\"bodySha256\":\"7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7\"}]",
+            "faulted.response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":1,\\\"results\\\":[\\\"reminder_24h:97437524-98ac-4bf3-b842-000000000041\\\"],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T17:30:13.165Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T16:30:13.165Z\\\",\\\"to\\\":\\\"2026-12-18T18:30:13.165Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T18:15:13.165Z\\\",\\\"to\\\":\\\"2026-12-17T18:45:13.165Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T15:30:13.165Z\\\",\\\"to\\\":\\\"2026-12-17T17:30:13.165Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":270.18116700000246}"
+          }
+        },
+        {
+          "ruleId": "R7",
+          "severity": "medium",
+          "claim": "Baseline work was still outstanding after recovery.",
+          "evidence": {
+            "recovery.response": "[{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"{\\\"ok\\\":true,\\\"sent\\\":0,\\\"results\\\":[],\\\"debug\\\":{\\\"now\\\":\\\"2026-12-17T17:30:13.371Z\\\",\\\"window_24h\\\":{\\\"from\\\":\\\"2026-12-18T16:30:13.371Z\\\",\\\"to\\\":\\\"2026-12-18T18:30:13.371Z\\\"},\\\"appts24\\\":{\\\"count\\\":1,\\\"error\\\":null},\\\"window_1h\\\":{\\\"from\\\":\\\"2026-12-17T18:15:13.371Z\\\",\\\"to\\\":\\\"2026-12-17T18:45:13.371Z\\\"},\\\"appts1h\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_thankyou\\\":{\\\"from\\\":\\\"2026-12-17T15:30:13.371Z\\\",\\\"to\\\":\\\"2026-12-17T17:30:13.371Z\\\"},\\\"thankyou\\\":{\\\"count\\\":0,\\\"error\\\":null},\\\"window_reactivation\\\":{\\\"from\\\":\\\"2026-11-16T18:30:00.000Z\\\",\\\"to\\\":\\\"2026-11-17T18:29:59.999Z\\\"},\\\"reactivation\\\":{\\\"count\\\":0,\\\"error\\\":null}}}\",\"complete\":true,\"truncated\":false,\"elapsedMs\":19.89083400000527}]",
+            "healthy.outsideCalls.fake": "[{\"timestamp\":\"2026-12-17T17:30:10.806Z\",\"originalHost\":\"api.telegram.org\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/bot[redacted]/sendMessage\",\"bodySize\":246,\"bodySha256\":\"913ad431d1f5f46b9b57910d0ab4dd76ea91f53be1afd29053e7059e59a26811\"},{\"timestamp\":\"2026-12-17T17:30:10.807Z\",\"originalHost\":\"chatapi.viber.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/pa/send_message\",\"bodySize\":283,\"bodySha256\":\"7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8\"},{\"timestamp\":\"2026-12-17T17:30:10.808Z\",\"originalHost\":\"graph.facebook.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/v20.0/9000000000/messages\",\"bodySize\":254,\"bodySha256\":\"7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7\"}]",
+            "faulted.outsideCalls.fake": "[{\"timestamp\":\"2026-12-17T17:30:13.192Z\",\"originalHost\":\"chatapi.viber.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/pa/send_message\",\"bodySize\":283,\"bodySha256\":\"7f15ecac23de715cd393fecbac5e6c515754f36be7bca347c7190ea53b6262c8\"},{\"timestamp\":\"2026-12-17T17:30:13.193Z\",\"originalHost\":\"graph.facebook.com\",\"fixtureRecipient\":2,\"method\":\"POST\",\"path\":\"/v20.0/9000000000/messages\",\"bodySize\":254,\"bodySha256\":\"7204097b392d8cbeec877c99ef5300edbba5384fa10e3c064c3cc9f2d34034d7\"}]",
+            "recovery.outsideCalls.fake": "[]"
+          }
+        }
+      ]
+    }
+  ]
+}
