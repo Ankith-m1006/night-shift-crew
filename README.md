@@ -55,3 +55,4 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 001 SonarQube fixes: regexes, absolute tool paths, fixed PATH | `docs/build-log/001-sonar-fixes.prompt.md` | Tirion |
 | 002 Fixer isolation: private Breaker records, kernel-denied to the Fixer, canary test | `docs/build-log/002-fixer-isolation.prompt.md` | Tirion |
 | `.gitignore` lines for local self-check runs | none | Claude Code |
+| 003 Network-edge fault layer: preload, 8 faults, default-deny, fake services | `docs/build-log/003-edge-faults.prompt.md` | Tirion |
