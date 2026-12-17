@@ -1,0 +1,21 @@
+{
+  "summary": "fault 5 of 730 candidates is caught by test:unit",
+  "injected": {
+    "file": "app/api/viber/webhook/route.ts",
+    "line": 157,
+    "operator": "strict-equal-flip",
+    "before": "===",
+    "after": "!=="
+  },
+  "patchFile": "breaker.patch",
+  "patchSha256": "5a899b45e3945d3aada449ebeb156da029de77011d172a4cc87ff48f01995580",
+  "symptom": [
+    {
+      "check": "test:unit",
+      "command": "npm run --silent test:unit",
+      "output": "0854/work/breaker/app/tests/unit/owner-chat-link-route.spec.ts:87:19\n    at async file:///Users/ankithm/night-shift-crew/.cache/deps/78ae2ba4a673e2f4ff965ca4d65b78d6a5489188/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20\n\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  tests/unit/owner-chat-binding.spec.ts > Viber: what can and cannot bind the owner chat > a stranger's bare /start gets the bot explanation (salon language) with the real section path\nAssertionError: expected 'Este enlace caducó o ya se usó. Obtén…' to be '¡Hola! Este bot envía notificaciones …' // Object.is equality\n\nExpected: \"¡Hola! Este bot envía notificaciones de citas de Glow. Para recibir recordatorios, usa el enlace de tu confirmación de cita. ¿Eres el dueño? Conecta este chat en Pronto: Configuración → Notificaciones.\"\nReceived: \"Este enlace caducó o ya se usó. Obtén uno nuevo en Pronto: Configuración → Notificaciones.\"\n\n ❯ tests/unit/owner-chat-binding.spec.ts:306:22\n    304|     setup({ notification_language: 'es' })\n    305|     await vbMsg('/start', 'stranger')\n    306|     expect(lastVb()).toBe(botStrings.es.startBare.replace('{business}'…\n       |                      ^\n    307|   })\n    308|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯\n\n FAIL  tests/unit/owner-chat-binding.spec.ts > Viber: what can and cannot bind the owner chat > the typed fallback (/start own_…) binds too\nAssertionError: expected null to be 'owner-viber' // Object.is equality\n\n- Expected:\n\"owner-viber\"\n\n+ Received:\nnull\n\n ❯ tests/unit/owner-chat-binding.spec.ts:326:33\n    324|   it('the typed fallback (/start own_…) binds too', async () => {\n    325|     await vbMsg(`/start ${viToken()}`, 'owner-viber')\n    326|     expect(biz().viber_chat_id).toBe('owner-viber')\n       |                                 ^\n    327|   })\n    328|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯\n\n FAIL  tests/unit/owner-chat-binding.spec.ts > Viber: what can and cannot bind the owner chat > an already connected chat is not touched by a bare /start; re-connect needs a token for the current chat\nAssertionError: expected 'owner-viber' to be 'new-phone' // Object.is equality\n\nExpected: \"new-phone\"\nReceived: \"owner-viber\"\n\n ❯ tests/unit/owner-chat-binding.spec.ts:353:33\n    351|     expect(biz().viber_chat_id).toBe('owner-viber')\n    352|     await vbMsg(`/start ${viToken('owner-viber')}`, 'new-phone')\n    353|     expect(biz().viber_chat_id).toBe('new-phone')\n       |                                 ^\n    354|   })\n    355|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯\n\n"
+    }
+  ],
+  "candidatesTried": 5,
+  "candidatesFound": 730
+}

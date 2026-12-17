@@ -1,0 +1,13 @@
+diff --git a/app/api/viber/webhook/route.ts b/app/api/viber/webhook/route.ts
+index 89619d2..713d304 100644
+--- a/app/api/viber/webhook/route.ts
++++ b/app/api/viber/webhook/route.ts
+@@ -154,7 +154,7 @@ export async function POST(req: NextRequest) {
+       const start = parseStartCommand(text)
+       if (start && senderId) {
+         const intent = classifyStartParam(start.param)
+-        if (intent.kind === 'owner') {
++        if (intent.kind !== 'owner') {
+           await connectOwnerChat(intent.token, senderId)
+         } else if (currentOwnerChat && senderId === currentOwnerChat) {
+           await sendViberMessage(biz.viber_bot_token, senderId, ownerConnectedMessage())

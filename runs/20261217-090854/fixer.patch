@@ -1,0 +1,31 @@
+diff --git a/app/api/viber/webhook/route.ts b/app/api/viber/webhook/route.ts
+index 713d304..89619d2 100644
+--- a/app/api/viber/webhook/route.ts
++++ b/app/api/viber/webhook/route.ts
+@@ -154,7 +154,7 @@ export async function POST(req: NextRequest) {
+       const start = parseStartCommand(text)
+       if (start && senderId) {
+         const intent = classifyStartParam(start.param)
+-        if (intent.kind !== 'owner') {
++        if (intent.kind === 'owner') {
+           await connectOwnerChat(intent.token, senderId)
+         } else if (currentOwnerChat && senderId === currentOwnerChat) {
+           await sendViberMessage(biz.viber_bot_token, senderId, ownerConnectedMessage())
+diff --git a/tests/unit/owner-chat-binding.spec.ts b/tests/unit/owner-chat-binding.spec.ts
+index 62cb97e..c944af1 100644
+--- a/tests/unit/owner-chat-binding.spec.ts
++++ b/tests/unit/owner-chat-binding.spec.ts
+@@ -321,6 +321,13 @@ describe('Viber: what can and cannot bind the owner chat', () => {
+     expect(lastVb()).toContain(CONNECTED)
+   })
+ 
++  it('a connected Viber owner gets the connection summary for bare /start without rebinding', async () => {
++    setup({ viber_chat_id: 'owner-viber' })
++    await vbMsg('/start', 'owner-viber')
++    expect(lastVb()).toContain(CONNECTED)
++    expect(ownerWrites()).toHaveLength(0)
++  })
++
+   it('the typed fallback (/start own_…) binds too', async () => {
+     await vbMsg(`/start ${viToken()}`, 'owner-viber')
+     expect(biz().viber_chat_id).toBe('owner-viber')
