@@ -1,0 +1,59 @@
+Checks in this repository are failing. Here is their output:
+
+$ npm run --silent test:unit
+ERVICE_ROLE_KEY is set
+    at signingKey (/Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/lib/owner-chat-link.ts:35:20)
+    at mac (/Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/lib/owner-chat-link.ts:40:31)
+    at createOwnerLinkToken (/Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/lib/owner-chat-link.ts:56:52)
+    at Module.POST (/Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/app/api/business/owner-chat-link/route.ts:49:16)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/tests/unit/owner-chat-link-route.spec.ts:87:19
+    at async file:///Users/ankithm/night-shift-crew/.cache/deps/78ae2ba4a673e2f4ff965ca4d65b78d6a5489188/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unit/owner-chat-binding.spec.ts > owner link token (lib/owner-chat-link.ts) > claimOwnerChat is a compare-and-set: it wins once, then the stored value no longer matches
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/unit/owner-chat-binding.spec.ts:170:118
+    168|     expect(await claimOwnerChat(fake, { businessId: BIZ, column: 'tele…
+    169|     expect(biz().telegram_chat_id).toBe('a')
+    170|     expect(await claimOwnerChat(fake, { businessId: BIZ, column: 'tele…
+       |                                                                                                                      ^
+    171|     expect(await claimOwnerChat(fake, { businessId: BIZ, column: 'tele…
+    172|     expect(biz().telegram_chat_id).toBe('a')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/unit/owner-chat-binding.spec.ts > Telegram: what can and cannot bind the owner chat > two chats racing for one token: exactly one wins
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/unit/owner-chat-binding.spec.ts:278:58
+    276|     expect(['chat-a', 'chat-b']).toContain(biz().telegram_chat_id)
+    277|     const replies = sendTelegram.mock.calls.map((c) => String(c[2]))
+    278|     expect(replies.filter((r) => r.includes(CONNECTED))).toHaveLength(…
+       |                                                          ^
+    279|     expect(replies.filter((r) => r.startsWith('This link has expired')…
+    280|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+
+Find the cause in the application code and fix it. Then add a regression test that fails without your fix and passes with it.
+Do not delete, skip or weaken existing tests or assertions, and do not change the test configuration.
+Before you finish, run these checks and make sure they pass: npm run --silent lint; npm run --silent test; npm run --silent test:unit; npx --no-install tsc --noEmit.
+Finish with a short note: the cause, the fix, and the test you added.

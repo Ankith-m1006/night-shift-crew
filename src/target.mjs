@@ -3,7 +3,7 @@
 // shell confinement required, so a command can only write inside that workspace.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { CommandSubagentRunner, LocalSandbox, createShellSubagentProfile } from "@future-agi/omega-core";
 import { CREW_ROOT, expandHome } from "./run.mjs";
 
@@ -64,8 +64,17 @@ export function diffSinceSnapshot(dir) {
   return git(dir, ["diff", "--binary", "HEAD"]);
 }
 
+// Workspaces live inside the crew's own repo, and `git apply` run inside a repo silently skips
+// paths outside the current folder. Stopping git from looking above the workspace makes it apply
+// relative to the workspace; the reverse check then proves the patch really landed.
 export function applyPatch(dir, patchFile) {
-  git(dir, ["apply", "--whitespace=nowarn", patchFile]);
+  const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(dir) };
+  git(dir, ["apply", "--whitespace=nowarn", patchFile], { env });
+  try {
+    git(dir, ["apply", "--reverse", "--check", patchFile], { env });
+  } catch {
+    throw new Error(`patch ${basename(patchFile)} did not apply in ${dir}`);
+  }
 }
 
 export function lockedSandbox(root, extraWritablePaths = []) {

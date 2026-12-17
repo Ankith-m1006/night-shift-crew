@@ -1,0 +1,21 @@
+{
+  "summary": "fault 1 of 730 candidates is caught by test:unit",
+  "injected": {
+    "file": "lib/owner-chat-link.ts",
+    "line": 139,
+    "operator": "and-to-or",
+    "before": "&&",
+    "after": "||"
+  },
+  "patchFile": "breaker.patch",
+  "patchSha256": "97877588aa0746f898e3685fcc3af0bb65d51336f37f248d5ec0d5a0ae4fa997",
+  "symptom": [
+    {
+      "check": "test:unit",
+      "command": "npm run --silent test:unit",
+      "output": "ERVICE_ROLE_KEY is set\n    at signingKey (/Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/lib/owner-chat-link.ts:35:20)\n    at mac (/Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/lib/owner-chat-link.ts:40:31)\n    at createOwnerLinkToken (/Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/lib/owner-chat-link.ts:56:52)\n    at Module.POST (/Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/app/api/business/owner-chat-link/route.ts:49:16)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at /Users/ankithm/night-shift-crew/runs/20261217-090618/work/breaker/app/tests/unit/owner-chat-link-route.spec.ts:87:19\n    at async file:///Users/ankithm/night-shift-crew/.cache/deps/78ae2ba4a673e2f4ff965ca4d65b78d6a5489188/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20\n\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  tests/unit/owner-chat-binding.spec.ts > owner link token (lib/owner-chat-link.ts) > claimOwnerChat is a compare-and-set: it wins once, then the stored value no longer matches\nAssertionError: expected true to be false // Object.is equality\n\n- Expected\n+ Received\n\n- false\n+ true\n\n ❯ tests/unit/owner-chat-binding.spec.ts:170:118\n    168|     expect(await claimOwnerChat(fake, { businessId: BIZ, column: 'tele…\n    169|     expect(biz().telegram_chat_id).toBe('a')\n    170|     expect(await claimOwnerChat(fake, { businessId: BIZ, column: 'tele…\n       |                                                                                                                      ^\n    171|     expect(await claimOwnerChat(fake, { businessId: BIZ, column: 'tele…\n    172|     expect(biz().telegram_chat_id).toBe('a')\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯\n\n FAIL  tests/unit/owner-chat-binding.spec.ts > Telegram: what can and cannot bind the owner chat > two chats racing for one token: exactly one wins\nAssertionError: expected [ …(2) ] to have a length of 1 but got 2\n\n- Expected\n+ Received\n\n- 1\n+ 2\n\n ❯ tests/unit/owner-chat-binding.spec.ts:278:58\n    276|     expect(['chat-a', 'chat-b']).toContain(biz().telegram_chat_id)\n    277|     const replies = sendTelegram.mock.calls.map((c) => String(c[2]))\n    278|     expect(replies.filter((r) => r.includes(CONNECTED))).toHaveLength(…\n       |                                                          ^\n    279|     expect(replies.filter((r) => r.startsWith('This link has expired')…\n    280|   })\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\n\n"
+    }
+  ],
+  "candidatesTried": 1,
+  "candidatesFound": 730
+}

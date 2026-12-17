@@ -1,0 +1,33 @@
+diff --git a/lib/owner-chat-link.ts b/lib/owner-chat-link.ts
+index 3417b66..0892272 100644
+--- a/lib/owner-chat-link.ts
++++ b/lib/owner-chat-link.ts
+@@ -129,6 +129,8 @@ export async function claimOwnerChat(
+     is(col: string, val: null): Chain
+     select(cols: string): PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
+   }
++  // A no-op would match a row without changing the value that invalidates the token.
++  if (opts.chatId === opts.expected) return false
+   let q = ((supabase as ClaimDb).from('businesses').update({ [opts.column]: opts.chatId }).eq('id', opts.businessId)) as Chain
+   q = opts.expected === null ? q.is(opts.column, null) : q.eq(opts.column, opts.expected)
+   const { data, error } = await q.select('id')
+diff --git a/tests/unit/owner-chat-binding.spec.ts b/tests/unit/owner-chat-binding.spec.ts
+index 62cb97e..16b08ba 100644
+--- a/tests/unit/owner-chat-binding.spec.ts
++++ b/tests/unit/owner-chat-binding.spec.ts
+@@ -270,6 +270,15 @@ describe('Telegram: what can and cannot bind the owner chat', () => {
+     expect(biz().telegram_chat_id).toBe('new-phone')
+   })
+ 
++  it('a reconnect token confirms only the transfer, not a no-op claim by the current owner', async () => {
++    setup({ telegram_chat_id: 'old-phone' })
++    const token = tgToken('old-phone')
++    await tg(`/start ${token}`, 'old-phone')
++    await tg(`/start ${token}`, 'new-phone')
++    expect(biz().telegram_chat_id).toBe('new-phone')
++    expect(sendTelegram.mock.calls.filter((c) => String(c[2]).includes(CONNECTED)).map((c) => c[1])).toEqual(['new-phone'])
++  })
++
+   it('two chats racing for one token: exactly one wins', async () => {
+     const token = tgToken()
+     await Promise.all([tg(`/start ${token}`, 'chat-a'), tg(`/start ${token}`, 'chat-b')])
