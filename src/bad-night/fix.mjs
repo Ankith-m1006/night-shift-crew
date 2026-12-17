@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { copyFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,6 +33,7 @@ function writeReport(ctx, record) {
   writeJsonAtomic(ctx.path('proof.json'), record);
   const saved = readJson(ctx.path('proof.json'));
   const lines = [`# Fix report: ${saved.id}`, '', `Verdict: **${saved.verdict}**`, '', `Evidence: \`${saved.from}\``, `Target: \`${saved.commit}\``, ''];
+  if (saved.basePatch) lines.push(`Base patch (part b baseline): \`${saved.basePatch}\``, '');
   if (saved.fixRun) lines.push(`Parts a–c and Fixer note reused from: \`${saved.fixRun}\`. Only d–e were rerun.`, '');
   for (const [id, title] of Object.entries(parts)) {
     const step = saved.proof[id];
@@ -60,13 +61,13 @@ export async function replayCommand(folder, from) {
   } catch {
     for (const k of ['d', 'e']) proof[k] = { pass: false, reason: 'Replay did not complete' };
   }
-  const record = { id: saved.id, from: path, fixRun, commit: saved.commit, proof, verdict: verdict(proof), note: saved.note };
+  const record = { id: saved.id, from: path, fixRun, basePatch: saved.basePatch, commit: saved.commit, proof, verdict: verdict(proof), note: saved.note };
   writeReport(ctx, record);
   ctx.log.append('fix.verdict', { id: saved.id, verdict: record.verdict, fixRun });
   return record;
 }
 
-export async function fixCommand(id, from) {
+export async function fixCommand(id, from, basePatch) {
   const config = loadConfig();
   const { evidence, caseDef, path } = loadConfirmedCase(id, from, config);
   const ctx = new Run(`fix-${randomUUID()}`, config);
@@ -77,6 +78,11 @@ export async function fixCommand(id, from) {
     ctx.checkpointGuard(stage);
     const source = ensureSource(config.target), deps = ensureDeps(config.target, source);
     const args = { ctx, source, deps, evidence, caseDef, flow: caseDef.flowSpec };
+    if (basePatch) {
+      stage = 'base patch setup';
+      args.basePatch = ctx.path('private', 'base.patch');
+      copyFileSync(resolve(basePatch), args.basePatch);
+    }
     stage = 'Fixer';
     const { runCaseFixer } = await import('./case-fixer.mjs');
     const fix = await runCaseFixer(args);
@@ -94,7 +100,7 @@ export async function fixCommand(id, from) {
     }
   } catch { ctx.log.append('fix.incomplete', { stage }); }
   for (const k of Object.keys(parts)) proof[k] ??= { pass: false, reason: `No proof recorded; stopped at ${stage}` };
-  const record = { id, from: path, commit: config.target.commit, proof, verdict: verdict(proof), note };
+  const record = { id, from: path, basePatch, commit: config.target.commit, proof, verdict: verdict(proof), note };
   writeReport(ctx, record);
   ctx.log.append('fix.verdict', { id, verdict: record.verdict });
   return record;

@@ -21,10 +21,10 @@ if (process.argv.length === 3 && process.argv[2] === 'stop') {
     console.log(result.verdict);
     if (result.verdict !== 'fixed and proven') process.exitCode = 1;
   } catch { console.error('Replay failed: check the source fix run, evidence path and pinned target.'); process.exitCode = 1; }
-} else if (process.argv.length === 5 && process.argv[2] === 'fix' && /^--case=[a-z0-9][a-z0-9-]*$/.test(process.argv[3]) && process.argv[4].startsWith('--from=')) {
+} else if ((process.argv.length === 5 || (process.argv.length === 6 && /^--base-patch=.+$/.test(process.argv[5]))) && process.argv[2] === 'fix' && /^--case=[a-z0-9][a-z0-9-]*$/.test(process.argv[3]) && process.argv[4].startsWith('--from=')) {
   try {
     const { fixCommand } = await import('../src/bad-night/fix.mjs');
-    const result = await fixCommand(process.argv[3].slice(7), process.argv[4].slice(7));
+    const result = await fixCommand(process.argv[3].slice(7), process.argv[4].slice(7), process.argv[5]?.slice(13));
     console.log(result.verdict);
     if (result.verdict !== 'fixed and proven') process.exitCode = 1;
   } catch { console.error('Fix run failed: check the case ID, evidence path and pinned target.'); process.exitCode = 1; }
@@ -37,6 +37,6 @@ if (process.argv.length === 3 && process.argv[2] === 'stop') {
     process.exitCode = 1;
   }
 } else {
-  console.error('usage: bad-night stop | record --out=flows/<target>/<name>.json | cases [run-id] --dir=cases/pronto [--only=<id>] [--patch=<fix.patch>] [--max-minutes=<n>] | fix --case=<id> --from=<case-evidence.json> | replay --fix-run=<runs/fix-id> [--from=<case-evidence.json>]');
+  console.error('usage: bad-night stop | record --out=flows/<target>/<name>.json | cases [run-id] --dir=cases/pronto [--only=<id>] [--patch=<fix.patch>] [--max-minutes=<n>] | fix --case=<id> --from=<case-evidence.json> [--base-patch=<fix.patch>] | replay --fix-run=<runs/fix-id> [--from=<case-evidence.json>]');
   process.exitCode = 2;
 }

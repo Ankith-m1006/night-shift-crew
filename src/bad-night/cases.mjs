@@ -80,7 +80,12 @@ export async function runCases({ cases, run, openHarness, patchFile, report = ()
   const results = new Map();
   if (unattended) for (const c of cases) {
     const path = run.path('cases', `${c.id}.json`);
-    if (existsSync(path)) results.set(c.id, readJson(path));
+    if (existsSync(path)) {
+      results.set(c.id, readJson(path));
+      const reason = 'finished before resume';
+      run.log.append('case.skipped', { id: c.id, reason });
+      console.log(`case.skipped ${c.id}: ${reason}`);
+    }
   }
   const completed = id => results.has(id) ? results.get(id).pass ?? 1 : 0;
   let pass = 1 + Math.min(...cases.map(c => completed(c.id)));
@@ -178,7 +183,7 @@ export async function casesCommand(args) {
   console.log(`Run: ${run.id}`);
   return supervised(run, async signal => {
     // Even an expired resume must release the previous runner's port.
-    await cleanupStaleServers(run.dir);
+    await cleanupStaleServers(run.dir, { onRemoved: name => run.log.append('run.cleanup', { removed: `private/${name}` }) });
     return runCases({ cases, run, openHarness, patchFile, unattended: true, signal,
       report: row => console.log(`Pass ${row.pass} ${row.id}: ${row.result}`) });
   });

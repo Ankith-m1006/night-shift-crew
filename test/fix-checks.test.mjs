@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { runCaseFixer } from '../src/bad-night/case-fixer.mjs';
 import { checkProof } from '../src/bad-night/fix-checks.mjs';
 import { snapshotRepo } from '../src/target.mjs';
 
-function setup(t, regression, protectedEdit) {
+function setup(t, regression, protectedEdit, stacked = false) {
   const dir = mkdtempSync(join(tmpdir(), 'proof-fixture-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, 'source'), deps = join(dir, 'deps'), patchFile = join(dir, 'fix.patch');
@@ -19,6 +20,13 @@ function setup(t, regression, protectedEdit) {
   snapshotRepo(source, 'fixture');
   const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: source, encoding: 'utf8' });
   const ctx = { state: { target: { commit: git('rev-parse', 'HEAD').trim() } }, path: (...parts) => join(dir, ...parts), checkpointGuard() {}, secondsLeft: () => 15 };
+  const basePatch = stacked ? join(dir, 'base.patch') : undefined;
+  if (stacked) {
+    write('calc.mjs', 'export default 3;\n');
+    write('first.test.mjs', `import test from 'node:test'; test('first', () => {});`);
+    git('add', '-A');
+    writeFileSync(basePatch, git('diff', '--cached', '--binary'));
+  }
   write('calc.mjs', 'export default 2;\n');
   write('regression.test.mjs', regression);
   if (protectedEdit) write(...protectedEdit);
@@ -33,7 +41,8 @@ function setup(t, regression, protectedEdit) {
       const { status } = spawnSync('/bin/sh', ['-c', command], { cwd: root, env, timeout: 10000 });
       return { exitCode: status, status: status === 0 ? 'succeeded' : 'failed' };
     } };
-  return { execute: () => checkProof({ ctx, source, deps, patchFile }, runners), roots };
+  const args = { ctx, source, deps, patchFile, basePatch };
+  return { args, execute: () => checkProof(args, runners), roots };
 }
 const prefix = `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport value from './calc.mjs';\n`;
 test('Judge isolates full, tests-only, and fixed runs; records an assertion turning green', async t => {
@@ -41,6 +50,28 @@ test('Judge isolates full, tests-only, and fixed runs; records an assertion turn
   const { a, b, c } = await f.execute();
   assert.ok(a.pass, a.reason); assert.ok(b.pass, b.reason); assert.ok(c.pass, c.reason);
   assert.equal(new Set(f.roots).size, 3);
+});
+test('stacked red isolates the new regression and runs it on the first fix', async t => {
+  const regression = prefix + `test('second', () => assert.notEqual(value, 3));`;
+  const f = setup(t, regression, null, true);
+  const { ctx } = f.args;
+  ctx.config = { tirion: { timeoutSeconds: 15 } };
+  ctx.log = { append() {} };
+  mkdirSync(ctx.path('private'));
+  const app = ctx.path('work', 'case-fixer', 'app');
+  const result = 'not as expected';
+  await runCaseFixer({ ...f.args, flow: { steps: [] }, evidence: { result, fault: 'timeout', attempts: [{ result }, { result }] } }, {
+    sandboxFor: () => ({}), runner: { run() {
+      assert.equal(readFileSync(join(app, 'calc.mjs'), 'utf8'), 'export default 3;\n');
+      writeFileSync(join(app, 'calc.mjs'), 'export default 2;\n');
+      writeFileSync(join(app, 'regression.test.mjs'), regression);
+      return { exitCode: 0, stdout: JSON.stringify({ final_text: 'stub fix' }) };
+    } }
+  });
+  assert.match(readFileSync(f.args.patchFile, 'utf8'), /first\.test\.mjs/);
+  const { a, b, c } = await f.execute();
+  assert.ok(a.pass, a.reason); assert.ok(b.pass, b.reason); assert.ok(c.pass, c.reason);
+  assert.deepEqual(b.tests, ['regression.test.mjs']);
 });
 test('module load failures do not constitute red; skipped assertions do not constitute green', async t => {
   const { b, c } = await setup(t, prefix + `if (value === 1) await import('./missing.mjs');\ntest.skip('calc', () => {});`).execute();

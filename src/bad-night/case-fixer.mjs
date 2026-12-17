@@ -2,7 +2,7 @@ import { cpSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CommandSubagentRunner, createShellSubagentProfile } from '@future-agi/omega-core';
 import { modelSpendUsd } from '../crew.mjs';
-import { diffSinceSnapshot, fixerSandbox, makeWorkspace, snapshotRepo } from '../target.mjs';
+import { applyPatch, diffSinceSnapshot, fixerSandbox, makeWorkspace, snapshotRepo } from '../target.mjs';
 import { tools, fixedEnv } from '../tools.mjs';
 
 const faults = { timeout: 'did not answer before the deadline', http500: 'returned HTTP 500',
@@ -56,7 +56,7 @@ function promptFor(evidence, flow) {
 
 // ctx is a Run. source/deps are ensureSource()/ensureDeps() paths. evidence is
 // a confirmed case row, flow is its parsed flow specification (not hydrated requests).
-export async function runCaseFixer({ ctx, source, deps, evidence, flow }) {
+export async function runCaseFixer({ ctx, source, deps, evidence, flow, basePatch }, { runner = new CommandSubagentRunner(), sandboxFor = fixerSandbox } = {}) {
   if (evidence.result !== 'not as expected' || evidence.attempts?.length !== 2 ||
       !evidence.attempts.every(a => a.result === 'not as expected') || !Object.hasOwn(faults, evidence.fault)) {
     throw Error('Fixer requires a confirmed case');
@@ -65,6 +65,7 @@ export async function runCaseFixer({ ctx, source, deps, evidence, flow }) {
   const prompt = promptFor(evidence, flow);
   const app = makeWorkspace(source, ctx.state.target.commit, ctx.path('work', 'case-fixer', 'app'), deps);
   snapshotRepo(app, 'Pinned application');
+  if (basePatch) applyPatch(app, basePatch);
   // Never run parent-side git with config, refs or an index written by the model.
   const baseline = ctx.path('private', 'case-fixer.git');
   rmSync(baseline, { recursive: true, force: true });
@@ -73,11 +74,11 @@ export async function runCaseFixer({ ctx, source, deps, evidence, flow }) {
   const cfg = ctx.config.tirion;
   const seconds = Math.floor(Math.min(cfg.timeoutSeconds, ctx.secondsLeft()));
   if (!(Number.isFinite(seconds) && seconds >= 1)) throw Error('No time left for Fixer');
-  const sandbox = fixerSandbox(app, ctx.path('private'), cfg.writablePaths);
+  const sandbox = sandboxFor(app, ctx.path('private'), cfg.writablePaths);
   const started = Date.now();
   let r, result;
   try {
-    r = await new CommandSubagentRunner().run({ task: prompt, stdin: '', sandbox, parent: { agentId: 'bad-night' },
+    r = await runner.run({ task: prompt, stdin: '', sandbox, parent: { agentId: 'bad-night' },
       profile: createShellSubagentProfile({ id: 'case-fixer', name: 'Case Fixer', command: tools.tirion, env: fixedEnv(),
         args: ['--prompt', prompt, '--cd', app, '--prompt-permission-mode', 'fail-on-ask', '--timeout', String(seconds), '--format', 'result-json'], timeoutMs: seconds * 1000 }) });
     const stdout = String(r.stdout ?? '').trim();

@@ -61,7 +61,7 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
     }
     const privateDir = join(runDir, 'private');
     await mkdir(privateDir, { recursive: true, mode: 0o700 });
-    const archiveDir = await mkdtemp(join(privateDir, 'pronto-'));
+    const archiveDir = await mkdtemp(join(privateDir, `pronto-${process.pid}-`));
     cleanups.push(() => rm(archiveDir, { recursive: true, force: true }));
     stage = 'local backend';
     const local = pronto.backendEnv();

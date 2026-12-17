@@ -20,10 +20,8 @@ const testName = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
 
 // Inspect Git's actual staged changes (including deletions, type changes and both ends of
 // renames). Never infer filenames by splitting untrusted diff headers on whitespace.
-function prepare(app, patch, testPatch) {
-  snapshotRepo(app, 'original');
-  git(app, 'apply', '--index', '--whitespace=nowarn', patch);
-  const fields = git(app, 'diff', '--cached', '--raw', '--no-renames', '-z').split('\0');
+function inspectChanges(app, baseline) {
+  const fields = git(app, 'diff', '--cached', '--raw', '--no-renames', '-z', baseline).split('\0');
   const added = [];
   let productChange = false;
   for (let i = 0; i + 1 < fields.length; i += 2) {
@@ -35,7 +33,23 @@ function prepare(app, patch, testPatch) {
     added.push(file);
   }
   if (!productChange) return { error: 'patch contains no non-test change' };
-  if (added.length) writeFileSync(testPatch, git(app, '--literal-pathspecs', 'diff', '--cached', '--binary', '--no-renames', '--', ...added));
+  return { added };
+}
+
+function prepare(app, patch, testPatch, basePatch) {
+  snapshotRepo(app, 'original');
+  let baseline = 'HEAD';
+  if (basePatch) {
+    git(app, 'apply', '--index', '--whitespace=nowarn', resolve(basePatch));
+    const base = inspectChanges(app, 'HEAD');
+    if (base.error) return base;
+    baseline = git(app, 'write-tree').trim();
+    git(app, 'reset', '--hard', 'HEAD');
+  }
+  git(app, 'apply', '--index', '--whitespace=nowarn', patch);
+  const { added, error } = inspectChanges(app, baseline);
+  if (error) return { error };
+  if (added.length) writeFileSync(testPatch, git(app, '--literal-pathspecs', 'diff', '--cached', '--binary', '--no-renames', baseline, '--', ...added));
   rmSync(join(app, '.git'), { recursive: true });
   return { tests: added.filter(file => testName.test(file)) };
 }
@@ -82,7 +96,7 @@ async function targeted(app, file, scripts, run, timeoutMs) {
     failures: exitCode === 1 ? rows.filter(r => r.status === 'failed' && r.assertion).map(r => r.id) : [] };
 }
 
-export async function checkProof({ ctx, source, deps, patchFile }, runners = { runChecks, runLocked }) {
+export async function checkProof({ ctx, source, deps, patchFile, basePatch }, runners = { runChecks, runLocked }) {
   const root = realpathSync(mkdtempSync(ctx.path('work', 'judge-')));
   const fresh = name => makeWorkspace(source, ctx.state.target.commit, join(root, name), deps);
   const patch = resolve(patchFile), testPatch = join(root, 'new-tests.patch');
@@ -92,7 +106,7 @@ export async function checkProof({ ctx, source, deps, patchFile }, runners = { r
     const pkg = JSON.parse(readFileSync(join(aRoot, 'package.json'), 'utf8'));
     const checks = discoverChecks(pkg, readdirSync(aRoot));
     const scripts = checks.filter(c => /^(test|test:)/.test(c.id)).map(c => pkg.scripts[c.id]);
-    const { tests, error } = prepare(aRoot, patch, testPatch);
+    const { tests, error } = prepare(aRoot, patch, testPatch, basePatch);
     if (error) return blocked(error);
     const results = [];
     for (const check of checks) {
@@ -106,6 +120,7 @@ export async function checkProof({ ctx, source, deps, patchFile }, runners = { r
     const observe = async (phase, p) => {
       ctx.checkpointGuard(`judge ${phase}`);
       const app = fresh(phase);
+      if (phase === 'b' && basePatch) applyPatch(app, resolve(basePatch));
       applyPatch(app, p);
       const rows = [];
       for (const file of tests) {

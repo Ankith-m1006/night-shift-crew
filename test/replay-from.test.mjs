@@ -47,6 +47,23 @@ test('replay uses the selected confirmed evidence and records its path', t => {
     assert.equal(realpathSync(record.proof.e.reason), realpathSync(patchFile));
     assert.ok(read(`${dir}/FIX-REPORT.md`).includes(`Evidence: \`${path(label)}\``));
   }
+  // No agent or target: check the fix CLI wiring and the persisted baseline.
+  writeFileSync(join(root, 'src/bad-night/case-fixer.mjs'), `
+    import { readFileSync } from 'node:fs';
+    export function runCaseFixer({ basePatch }) {
+      return { patchFile: basePatch, note: readFileSync(basePatch, 'utf8') };
+    }`);
+  writeFileSync(join(root, 'src/bad-night/fix-checks.mjs'), `
+    export function checkProof({ basePatch, patchFile }) {
+      return Object.fromEntries(['a', 'b', 'c'].map(k => [k, { pass: basePatch === patchFile }]));
+    }`);
+  writeFileSync(join(root, 'earlier.patch'), 'fixture baseline');
+  const output = execFileSync(process.execPath, ['bin/bad-night.mjs', 'fix', `--case=${id}`, `--from=${path('new')}`, '--base-patch=earlier.patch'], { cwd: root, encoding: 'utf8' });
+  const stacked = `runs/${/^Run: (fix-\S+)$/m.exec(output)[1]}`;
+  const record = JSON.parse(read(`${stacked}/proof.json`));
+  assert.equal(record.basePatch, 'earlier.patch');
+  assert.equal(record.note, 'fixture baseline');
+  assert.ok(read(`${stacked}/FIX-REPORT.md`).includes('`earlier.patch`'));
   evidence('new', ['R1', 'R2']);
   const rejected = spawnSync(process.execPath, [...args, `--from=${path('new')}`], { cwd: root, encoding: 'utf8' });
   assert.equal(rejected.status, 1);

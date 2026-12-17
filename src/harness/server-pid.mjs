@@ -1,7 +1,7 @@
 // Only signal a detached group when a current member still carries its launch marker.
 // A PID file alone is not proof: the OS may have recycled the numeric group ID.
 import { execFileSync } from 'node:child_process';
-import { linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -40,6 +40,9 @@ export function trackServer(runDir, pid, marker) {
 
 export async function cleanupStaleServer(runDir, { alive = exists, matches = identifiesGroup, kill = process.kill.bind(process), wait = delay } = {}) {
   const path = fileFor(runDir);
+  const privateDir = lstatSync(dirname(path), { throwIfNoEntry: false });
+  if (!privateDir) return;
+  if (!privateDir.isDirectory()) throw Error('Invalid run private directory');
   let record;
   try { record = JSON.parse(readFileSync(path, 'utf8')); }
   catch (err) { if (err.code === 'ENOENT') return; throw Error('Unreadable server PID file'); }
@@ -56,14 +59,32 @@ export async function cleanupStaleServer(runDir, { alive = exists, matches = ide
     }
     if (alive(-pid)) throw Error('Recorded server group did not exit');
   }
-  rmSync(path, { force: true });
+  if (alive(pid)) throw Error('Recorded server PID is still live');
+  const current = JSON.parse(readFileSync(path, 'utf8'));
+  if (current.pid !== pid || current.owner !== owner || current.marker !== marker) throw Error('Server PID record changed');
+  rmSync(path);
 }
 
 // A new run ID can use the same port as an interrupted run. Inspect only sibling
 // run folders, and fail before changing the DB if another runner is still active.
 export async function cleanupStaleServers(runDir, options) {
+  if (!lstatSync(runDir).isDirectory()) throw Error('Invalid run directory');
   const parent = dirname(runDir);
   for (const entry of readdirSync(parent, { withFileTypes: true })) {
     if (entry.isDirectory()) await cleanupStaleServer(join(parent, entry.name), options);
+  }
+  const dir = dirname(fileFor(runDir));
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isDirectory()) throw Error('Invalid run private directory');
+  const { alive = exists, onRemoved = name => console.info(`Removed stale private/${name}`) } = options ?? {};
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith('pronto-')) continue;
+    // Current archives publish their owner atomically at mkdtemp, even before
+    // server.pid exists or between servers. Legacy directories have no PID.
+    const owner = /^pronto-(\d+)-/.exec(entry.name);
+    if (owner && (!validPid(Number(owner[1])) || alive(Number(owner[1])))) continue;
+    rmSync(join(dir, entry.name), { recursive: true });
+    onRemoved(entry.name);
   }
 }

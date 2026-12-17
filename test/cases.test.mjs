@@ -97,9 +97,11 @@ test('R8 uses the actual upstream error body and report keeps phase evidence', a
 test('resume completes partial pass before reconfirming in file order', async t => {
   const s = suite(t, { cases: [c, { ...c, id: 'second' }], replies: Array(10).fill(good).flat() });
   await s.execute({ cases: [c] });
-  const seen = [];
+  const seen = [], printed = t.mock.method(console, 'log', () => {});
   s.run.secondsLeft = () => seen.length < 3 ? 60 : 0;
   await s.execute({ unattended: true, report: r => seen.push([r.pass, r.id]) });
+  assert.deepEqual(s.log.filter(([event]) => event === 'case.skipped'), [['case.skipped', { id: c.id, reason: 'finished before resume' }]]);
+  assert.deepEqual(printed.mock.calls.map(call => call.arguments), [[`case.skipped ${c.id}: finished before resume`]]);
   assert.deepEqual(seen, [[1, 'second'], [2, c.id], [2, 'second']]);
   assert.equal(JSON.parse(readFileSync(s.run.path('cases', 'pass-1', `${c.id}.json`))).pass, 1);
 });
