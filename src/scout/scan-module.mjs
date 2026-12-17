@@ -1,3 +1,5 @@
+import { compareStrings } from '../util/order.mjs';
+
 // A small lexer, not a JS parser. Keep strings atomic so their contents cannot
 // masquerade as imports, calls or environment reads. Never evaluate target code.
 function tokenize(source) {
@@ -26,7 +28,7 @@ function tokenize(source) {
       if (escaped === undefined) { j--; break; }
       const hex = escaped === 'x' ? 2 : escaped === 'u' ? 4 : 0;
       if (hex && new RegExp(`^[0-9a-f]{${hex}}$`, 'i').test(text.slice(j, j + hex))) {
-        value += String.fromCharCode(parseInt(text.slice(j, j + hex), 16)); j += hex;
+        value += String.fromCharCode(Number.parseInt(text.slice(j, j + hex), 16)); j += hex;
       } else value += ({ n: '\n', r: '\r', t: '\t', '\n': '' })[escaped] ?? escaped;
     }
     emit(continuation ? 'template' : 'string', value, j);
@@ -142,7 +144,7 @@ export function scanModule(file, text) {
       if (word === 'import') for (const [local, member] of locals) bind(local, pkg, member);
     }
   }
-  const env = [...names].sort();
+  const env = [...names].sort(compareStrings);
   function host(i) {
     let literal = str(i);
     // A substitution in the path cannot change an already complete authority.

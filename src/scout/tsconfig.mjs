@@ -8,9 +8,9 @@ export function cleanTsconfig(text) {
       while (i + 1 < text.length && !"\r\n".includes(text[i + 1])) i++;
       out.push(" ");
     } else if (text.startsWith("/*", i)) {
-      i = text.indexOf("*/", i + 2);
-      if (i < 0) throw new SyntaxError("Unterminated tsconfig comment");
-      i++;
+      const end = text.indexOf("*/", i + 2);
+      if (end < 0) throw new SyntaxError("Unterminated tsconfig comment");
+      i = end + 1;
       out.push(" ");
     } else if (c === '"') {
       const start = i;

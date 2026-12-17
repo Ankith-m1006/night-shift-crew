@@ -61,3 +61,4 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 005 Evidence rules, observe helper, sample-app tests | `docs/build-log/005-evidence-rules.prompt.md` | Tirion |
 | 006 Target harness: dummy-key env, locked server with preload, DB snapshot/restore, neutral seed adapter | `docs/build-log/006-target-harness.prompt.md` | Tirion |
 | 007 (partial) session-level spend accounting, configurable limits, `bad-night stop`. Tirion declined the flow writer and Breaker v2; see the result file | `docs/build-log/007-breaker-v2.prompt.md` | Tirion |
+| 008 SonarQube fixes: deterministic sort compare, linear-time text scans, parseInt | `docs/build-log/008-sonar-fixes-2.prompt.md` | Tirion |

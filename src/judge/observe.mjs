@@ -1,10 +1,11 @@
+import { compareStrings } from '../util/order.mjs';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])]));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort(compareStrings).map(k => [k, canonical(value[k])]));
   return value;
 }
 const hash = value => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');

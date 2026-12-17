@@ -42,6 +42,11 @@ test('maps calls, hosts, entries and their import reach without recording values
   });
 });
 
+test('reads indented env assignments without combining separate lines', t => {
+  const map = fixture(t, { '.env.example': '\n\t export\tMAIL_KEY = dummy\r\nSPLIT_TOKEN\n=ignored' });
+  assert.deepEqual(map.hosts.env, ['MAIL_KEY']);
+});
+
 test('follows cycles once, stops at depth four and links scheduled paths to their handlers', t => {
   const map = fixture(t, {
     'pages/api/job.ts': "export {default} from './a';",

@@ -71,6 +71,26 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
   }
 });
 
+function exposedDetail(body) {
+  const healthy = { response: [], dbChanges: [], outsideCalls: { edge: [], fake: [] }, serverLog: { lines: [] } };
+  return evaluate({ healthy, faulted: { ...healthy, response: [{ status: 500, body }] } }).find(f => f.ruleId === 'R8');
+}
+
+test('R8 quotes a stack frame but does not join fragments across lines', () => {
+  const frame = '  at handler (file(name).js:12:34)';
+  assert.equal(exposedDetail(`Error\n${frame} trailing text`).evidence['faulted.response[0].body (excerpt)'], JSON.stringify(frame));
+  assert.equal(exposedDetail('  at handler (file.js\n:12:34)'), undefined);
+});
+
+test('R8 checks a 200 KiB near-match in under 200 ms and ignores detail beyond the cap', () => {
+  const body = 'at f('.padEnd(200 * 1024 - 10, '(') + '/app/token';
+  const start = performance.now();
+  const finding = exposedDetail(body);
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed < 200, `R8 took ${elapsed} ms`);
+  assert.equal(finding, undefined);
+});
+
 test('partial and missing writes, duplicate rows, crashes and exposed details quote their evidence', () => {
   const dbBefore = snapshot({a:[],b:[]});
   const run = (a,b) => { const dbAfter = snapshot({a,b}); return {dbBefore,dbAfter,dbChanges:changes(dbBefore,dbAfter),outsideCalls:{edge:[],fake:[]},serverLog:{lines:[],alive:true},elapsedMs:2,flowTimeoutMs:100,response:[{status:200,headers:{},body:'ok',complete:true}]}; };

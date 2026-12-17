@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
+import { compareStrings } from '../util/order.mjs';
 import { cleanTsconfig } from './tsconfig.mjs';
 import { scanModule } from './scan-module.mjs';
 import { entryPointsOf } from './entry-points.mjs';
@@ -7,7 +8,7 @@ import { entryPointsOf } from './entry-points.mjs';
 const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const skipDirs = new Set(['node_modules', 'dist', 'build', 'coverage', 'test', 'tests', '__tests__', '__mocks__']);
 const serviceName = /(?:URL|URI|HOST|KEY|TOKEN|SECRET|PASSWORD|DSN|ENDPOINT)(?:_|$)/i;
-const sorted = values => [...new Set(values)].sort();
+const sorted = values => [...new Set(values)].sort(compareStrings);
 
 function inventory(root, dir = '', files = []) {
   for (const item of readdirSync(join(root, dir), {withFileTypes: true})) {
@@ -46,7 +47,7 @@ function importResolver(files, options) {
 // Reach is module-level potential reach, not a function-level call graph. Indexes
 // refer to the entryPoints and outsideCalls arrays in this same report.
 export function staticMap(root) {
-  const files = inventory(root).sort();
+  const files = inventory(root).sort(compareStrings);
   const read = file => readFileSync(join(root, file), 'utf8');
   const options = files.includes('tsconfig.json') ? JSON.parse(cleanTsconfig(read('tsconfig.json'))).compilerOptions ?? {} : {};
   const outsideCalls = [], entryPoints = [], env = new Set(), hosts = new Set(), modules = new Map();
@@ -64,7 +65,7 @@ export function staticMap(root) {
     entryPoints.push(...entryPointsOf(file, tokens));
   }
   if (existsSync(join(root, '.env.example'))) {
-    for (const match of read('.env.example').matchAll(/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/gm)) {
+    for (const match of read('.env.example').matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=/gm)) {
       if (serviceName.test(match[1])) env.add(match[1]);
     }
   }

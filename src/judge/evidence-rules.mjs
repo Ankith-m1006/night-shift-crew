@@ -1,3 +1,4 @@
+import { compareStrings } from '../util/order.mjs';
 import { isDeepStrictEqual as equal } from 'node:util';
 
 const ok = status => status >= 200 && status < 300;
@@ -21,6 +22,19 @@ const groups = (rows, by) => {
   return result;
 };
 const quotes = fields => Object.fromEntries(Object.entries(fields).map(([path, value]) => [path, JSON.stringify(value)]));
+
+// Check each line once: repeated opening parentheses must not restart the
+// search for the file's line and column suffix.
+function stackFrame(body) {
+  for (const line of body.split(/[\r\n\u2028\u2029]/)) {
+    const frame = line.trimStart();
+    if (!frame.startsWith('at ')) continue;
+    const open = frame.indexOf('(', 4);
+    if (open < 0) continue;
+    const location = /:\d+:\d+\)/.exec(frame.slice(open + 2));
+    if (location) return line.slice(0, line.length - frame.length + open + 2 + location.index + location[0].length);
+  }
+}
 
 // Notes are diagnostics on the returned array, not findings. Observations must
 // describe isolated executions of the same flow from comparable starting state.
@@ -77,14 +91,15 @@ export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
     const bad = recovery.response.some(r => r.status >= 400 || admits(r.body));
     if (bad || repeat.length) add('R7','medium','The restored-service run still failed or exhibited an evidenced problem.', { 'healthy.response': hr, 'recovery.response': recovery.response, 'recovery.findings': repeat });
   }
-  const patterns = [/^\s*at .+\(.+:\d+:\d+\)/m, /(?:\/(?:Users|home|srv|var\/www|opt|app)\/|[A-Z]:\\Users\\)[^\s"<>]+/i, /\b(?:AKIA[A-Z0-9]{16}|ghp_[A-Za-z0-9]{36}|sk_live_[A-Za-z0-9]{16,})\b/];
+  const patterns = [/(?:\/(?:Users|home|srv|var\/www|opt|app)\/|[A-Z]:\\Users\\)[^\s"<>]+/i, /\b(?:AKIA[A-Z0-9]{16}|ghp_[A-Za-z0-9]{36}|sk_live_[A-Za-z0-9]{16,})\b/];
   f.response.forEach((r,i) => {
-    const literal = [...(fault.dummySecrets ?? []), fault.upstreamBody].find(s => typeof s === 'string' && s && r.body.includes(s));
-    const match = literal ?? patterns.map(p => r.body.match(p)?.[0]).find(Boolean);
+    const body = r.body.slice(0, 64 * 1024); // Also bound observations supplied directly to evaluate.
+    const literal = [...(fault.dummySecrets ?? []), fault.upstreamBody].find(s => typeof s === 'string' && s && body.includes(s));
+    const match = literal ?? stackFrame(body) ?? patterns.map(p => body.match(p)?.[0]).find(Boolean);
     if (match) add('R8','medium','The response exposed internal error detail or a supplied sensitive value.', { [`faulted.response[${i}].body (excerpt)`]: match });
   });
   const view = o => o.response.map(({ status, headers, body }) => ({ status, headers, body }));
-  const dbView = o => o.dbChanges.map(d => JSON.stringify([unit(d),d.contentHash])).sort();
+  const dbView = o => o.dbChanges.map(d => JSON.stringify([unit(d),d.contentHash])).sort(compareStrings);
   if (claimed && missed && equal(view(h),view(f)) && equal(dbView(h),dbView(f)) && f.serverLog.captured && !f.serverLog.lines.some(x => /error|fail|reject|refus|timeout|timed out|invalid|reset|exception|warn|\b[45]\d\d\b/i.test(x.line)))
     add('R9','low','An undelivered write left no visible response, database, or log indication.', { ...proof(), ...dbProof, 'healthy.response': h.response, 'faulted.serverLog': f.serverLog });
   if (!baseline) notes.push('Healthy flow did not establish an unambiguous successful outcome.');

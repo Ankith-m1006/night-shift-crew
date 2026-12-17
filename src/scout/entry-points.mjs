@@ -1,3 +1,4 @@
+import { compareStrings } from '../util/order.mjs';
 import { basename } from 'node:path';
 
 const methods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
@@ -21,7 +22,7 @@ function exportsOf(tokens) {
       }
     } else if (isDefault) names.add('default');
   }
-  return [...names].sort();
+  return [...names].sort(compareStrings);
 }
 
 export function entryPointsOf(file, tokens) {
