@@ -59,3 +59,4 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 004 Raw-socket guard, fake SMTP, Scout v2 static map of outside calls | `docs/build-log/004-scout-v2.prompt.md` | Tirion |
 | 005 brief: evidence rules R1 to R9, committed before first use | `docs/build-log/005-evidence-rules.prompt.md` | Claude Code |
 | 005 Evidence rules, observe helper, sample-app tests | `docs/build-log/005-evidence-rules.prompt.md` | Tirion |
+| 006 Target harness: dummy-key env, locked server with preload, DB snapshot/restore, neutral seed adapter | `docs/build-log/006-target-harness.prompt.md` | Tirion |
