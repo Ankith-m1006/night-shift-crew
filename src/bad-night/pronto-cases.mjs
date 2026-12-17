@@ -8,7 +8,7 @@ import { buildEnv, SMTP_HOST } from '../harness/env.mjs';
 import { buildPlan, startServer } from '../harness/server.mjs';
 import { observe } from '../judge/observe.mjs';
 import { CREW_ROOT } from '../run.mjs';
-import { ensureDeps, ensureSource, makeWorkspace } from '../target.mjs';
+import { applyPatch, ensureDeps, ensureSource, makeWorkspace } from '../target.mjs';
 import { requestsForFlow } from './case-requests.mjs';
 
 // Fixed dependencies of the two authored routes, not a discovered inventory.
@@ -18,7 +18,7 @@ const socketFaults = ['timeout', 'slow', 'reset', 'refused'];
 const httpFaults = [...socketFaults, 'http500', 'rate_limit', 'bad_json', 'empty_body'];
 const stageError = stage => Object.assign(Error(`Pronto harness: ${stage}`), { stage });
 
-export async function openHarness({ runDir, config, cases }) {
+export async function openHarness({ runDir, config, cases, source, deps, patchFile }) {
   let stage = 'configuration', server, closing;
   const cleanups = [], secrets = [];
   const redact = text => [...new Set(secrets)].filter(Boolean).sort((a,b) => b.length-a.length)
@@ -45,11 +45,16 @@ export async function openHarness({ runDir, config, cases }) {
       allowed.get(dependency).add(fault);
     }
     stage = 'target cache';
-    const source = ensureSource(target), deps = ensureDeps(target, source);
+    source ??= ensureSource(target);
+    deps ??= ensureDeps(target, source);
     stage = 'workspace';
     const root = await mkdtemp(join(CREW_ROOT, '.cache/pronto-cases-'));
     cleanups.push(() => rm(root, { recursive: true, force: true }));
     const workspace = makeWorkspace(source, target.commit, join(root, 'app'), deps);
+    if (patchFile) {
+      stage = 'patch';
+      applyPatch(workspace, patchFile);
+    }
     const privateDir = join(runDir, 'private');
     await mkdir(privateDir, { recursive: true, mode: 0o700 });
     const archiveDir = await mkdtemp(join(privateDir, 'pronto-'));

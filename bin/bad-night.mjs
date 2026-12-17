@@ -13,6 +13,13 @@ if (process.argv.length === 3 && process.argv[2] === 'stop') {
     server.once('listening', () => console.log('Recording at http://127.0.0.1:3131; press Ctrl-C to stop.'));
     server.once('error', () => { console.error('Recorder could not listen.'); process.exitCode = 1; });
   } catch { console.error('Cannot create recording; choose a new output file.'); process.exitCode = 1; }
+} else if (process.argv.length === 5 && process.argv[2] === 'fix' && /^--case=[a-z0-9][a-z0-9-]*$/.test(process.argv[3]) && process.argv[4].startsWith('--from=')) {
+  try {
+    const { fixCommand } = await import('../src/bad-night/fix.mjs');
+    const result = await fixCommand(process.argv[3].slice(7), process.argv[4].slice(7));
+    console.log(result.verdict);
+    if (result.verdict !== 'fixed and proven') process.exitCode = 1;
+  } catch { console.error('Fix run failed: check the case ID, evidence path and pinned target.'); process.exitCode = 1; }
 } else if (process.argv[2] === 'cases' && /^--dir=.+$/.test(process.argv[3] ?? '') &&
     (process.argv.length === 4 || (process.argv.length === 5 && /^--only=[a-z0-9][a-z0-9-]*$/.test(process.argv[4])))) {
   try {
@@ -23,6 +30,6 @@ if (process.argv.length === 3 && process.argv[2] === 'stop') {
     process.exitCode = 1;
   }
 } else {
-  console.error('usage: bad-night stop | record --out=flows/<target>/<name>.json | cases --dir=cases/pronto [--only=<id>]');
+  console.error('usage: bad-night stop | record --out=flows/<target>/<name>.json | cases --dir=cases/pronto [--only=<id>] | fix --case=<id> --from=<case-evidence.json>');
   process.exitCode = 2;
 }
