@@ -1,0 +1,997 @@
+{
+  "pass": 3,
+  "id": "scheduled-http500-other-channels",
+  "flow": "flows/pronto/scheduled-notifications.json",
+  "dependency": "api.telegram.org",
+  "fault": "http500",
+  "expect": {
+    "rules": "no findings from evidence-rules R1 to R9",
+    "recovery": "the same flow succeeds once the dependency is healthy",
+    "otherDestinationsDuringFault": true
+  },
+  "result": "not as expected",
+  "attempts": [
+    {
+      "evidence": {
+        "healthy": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org",
+            "chatapi.viber.com",
+            "graph.facebook.com"
+          ],
+          "fake": [
+            {
+              "channel": "http",
+              "host": "api.telegram.org",
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "bodySha256": "09050af6f0340faa166bf12eaab17af2c37f5027db6f41c10554d23bb1c148fc",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            },
+            {
+              "channel": "http",
+              "host": "chatapi.viber.com",
+              "method": "POST",
+              "path": "/pa/send_message",
+              "bodySha256": "198341f14d2cc7b8d3eedabe2add3ca0bfc0f476c571bb2c92a0a896cd18eb48",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            },
+            {
+              "channel": "http",
+              "host": "graph.facebook.com",
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "bodySha256": "9a7f3ed7277669e840dafcd02ece05cf808a8774a6ec302ecccf0ad42747c970",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            }
+          ],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "chatapi.viber.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/pa/send_message",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "graph.facebook.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [
+            {
+              "table": "public.notification_log",
+              "kind": "added",
+              "id": "[\"15d99bb4-10a0-4b82-85ca-1ec369525efd\"]",
+              "hash": "0c09c088ab6f24d9b79acc3e112e1dad63ed403c2c17bb9e32112d9b6fadbc53",
+              "contentHash": "4f671b5165afbee8fe338d49f6aa9a47431afeb0119aec1730637e964b5a7479",
+              "states": []
+            }
+          ],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/health 200 in 658ms (next.js: 590ms, proxy.ts: 59ms, application-code: 9ms)"
+              },
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 426ms (next.js: 335ms, proxy.ts: 1.9ms, application-code: 89ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[mailer/smtp] Error: getaddrinfo ENOTFOUND smtp.night-shift.test"
+              }
+            ]
+          }
+        },
+        "faulted": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org"
+          ],
+          "fake": [],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": true,
+              "fault": "http500",
+              "ruleId": "scheduled-http500-other-channels",
+              "phase": "finished",
+              "status": 500,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "DELETE",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 204,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/health 200 in 677ms (next.js: 607ms, proxy.ts: 61ms, application-code: 9ms)"
+              },
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 503 in 363ms (next.js: 316ms, proxy.ts: 1.7ms, application-code: 45ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[telegram] sendMessage error: undefined"
+              }
+            ]
+          }
+        },
+        "recovery": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org",
+            "chatapi.viber.com",
+            "graph.facebook.com"
+          ],
+          "fake": [
+            {
+              "channel": "http",
+              "host": "api.telegram.org",
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "bodySha256": "09050af6f0340faa166bf12eaab17af2c37f5027db6f41c10554d23bb1c148fc",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            },
+            {
+              "channel": "http",
+              "host": "chatapi.viber.com",
+              "method": "POST",
+              "path": "/pa/send_message",
+              "bodySha256": "198341f14d2cc7b8d3eedabe2add3ca0bfc0f476c571bb2c92a0a896cd18eb48",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            },
+            {
+              "channel": "http",
+              "host": "graph.facebook.com",
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "bodySha256": "9a7f3ed7277669e840dafcd02ece05cf808a8774a6ec302ecccf0ad42747c970",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            }
+          ],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "chatapi.viber.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/pa/send_message",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "graph.facebook.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [
+            {
+              "table": "public.notification_log",
+              "kind": "added",
+              "id": "[\"93883bd3-0889-4b41-97f5-a55ab35a7efc\"]",
+              "hash": "bf93162a56b3fd1a4b7e82ab48e4635ab42d5f91ce0866a6604fa6d00bdd89b7",
+              "contentHash": "f90528e9617f5004a288de62d873364c3cee4af732731fa13c71dd76f1066d0c",
+              "states": []
+            }
+          ],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 44ms (next.js: 0.8ms, proxy.ts: 1.7ms, application-code: 41ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[mailer/smtp] Error: getaddrinfo ENOTFOUND smtp.night-shift.test"
+              }
+            ]
+          }
+        }
+      },
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "otherDestinationsDuringFault",
+          "evidence": {
+            "healthy.destinations": "[[\"chatapi.viber.com\",\"POST\",\"/pa/send_message\",\"97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060\"],[\"graph.facebook.com\",\"POST\",\"/v20.0/9000000000/messages\",\"97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060\"]]",
+            "faulted.destinations": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "evidence": {
+        "healthy": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org",
+            "chatapi.viber.com",
+            "graph.facebook.com"
+          ],
+          "fake": [
+            {
+              "channel": "http",
+              "host": "api.telegram.org",
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "bodySha256": "09050af6f0340faa166bf12eaab17af2c37f5027db6f41c10554d23bb1c148fc",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            },
+            {
+              "channel": "http",
+              "host": "chatapi.viber.com",
+              "method": "POST",
+              "path": "/pa/send_message",
+              "bodySha256": "198341f14d2cc7b8d3eedabe2add3ca0bfc0f476c571bb2c92a0a896cd18eb48",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            },
+            {
+              "channel": "http",
+              "host": "graph.facebook.com",
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "bodySha256": "9a7f3ed7277669e840dafcd02ece05cf808a8774a6ec302ecccf0ad42747c970",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            }
+          ],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "chatapi.viber.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/pa/send_message",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "graph.facebook.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [
+            {
+              "table": "public.notification_log",
+              "kind": "added",
+              "id": "[\"0b89bca4-4fb7-4db5-a5b0-2c0ee156186a\"]",
+              "hash": "38fdde25393950a99bdaaf93fefc16ebcfef0a25adaf895896a98f0e30f63b79",
+              "contentHash": "e0adf052d0c514c9b1cc952bd71b1b118f8a063aca3269e037d46b230d7bb99d",
+              "states": []
+            }
+          ],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/health 200 in 678ms (next.js: 606ms, proxy.ts: 63ms, application-code: 9ms)"
+              },
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 399ms (next.js: 324ms, proxy.ts: 1.9ms, application-code: 73ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[mailer/smtp] Error: getaddrinfo ENOTFOUND smtp.night-shift.test"
+              }
+            ]
+          }
+        },
+        "faulted": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org"
+          ],
+          "fake": [],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": true,
+              "fault": "http500",
+              "ruleId": "scheduled-http500-other-channels",
+              "phase": "finished",
+              "status": 500,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "DELETE",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 204,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/health 200 in 688ms (next.js: 620ms, proxy.ts: 59ms, application-code: 9ms)"
+              },
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 503 in 372ms (next.js: 326ms, proxy.ts: 1.9ms, application-code: 45ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[telegram] sendMessage error: undefined"
+              }
+            ]
+          }
+        },
+        "recovery": {
+          "hosts": [
+            "127.0.0.1",
+            "api.telegram.org",
+            "chatapi.viber.com",
+            "graph.facebook.com"
+          ],
+          "fake": [
+            {
+              "channel": "http",
+              "host": "api.telegram.org",
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "bodySha256": "09050af6f0340faa166bf12eaab17af2c37f5027db6f41c10554d23bb1c148fc",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            },
+            {
+              "channel": "http",
+              "host": "chatapi.viber.com",
+              "method": "POST",
+              "path": "/pa/send_message",
+              "bodySha256": "198341f14d2cc7b8d3eedabe2add3ca0bfc0f476c571bb2c92a0a896cd18eb48",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            },
+            {
+              "channel": "http",
+              "host": "graph.facebook.com",
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "bodySha256": "9a7f3ed7277669e840dafcd02ece05cf808a8774a6ec302ecccf0ad42747c970",
+              "fixtureRecipient": "97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060"
+            }
+          ],
+          "edge": [
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "POST",
+              "path": "/rest/v1/notification_log",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 201,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/businesses",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "api.telegram.org",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/bot[redacted]/sendMessage",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "chatapi.viber.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/pa/send_message",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "graph.facebook.com",
+              "protocol": "https:",
+              "port": 443,
+              "method": "POST",
+              "path": "/v20.0/9000000000/messages",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/appointments",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            },
+            {
+              "host": "127.0.0.1",
+              "protocol": "http:",
+              "port": 54321,
+              "method": "GET",
+              "path": "/rest/v1/clients",
+              "faultApplied": false,
+              "fault": null,
+              "ruleId": null,
+              "phase": "finished",
+              "status": 200,
+              "errorCode": null
+            }
+          ],
+          "dbChanges": [
+            {
+              "table": "public.notification_log",
+              "kind": "added",
+              "id": "[\"6fa4e8cb-a01c-4957-9ac7-1aecb5ac500f\"]",
+              "hash": "de15fbc925ff91ce7d0e449b7778318b440656ae4594522d364553fa09330c95",
+              "contentHash": "518cb5d4dc23f85f2973852268712511e6225d4852394ada9e7e579a39b7e9e3",
+              "states": []
+            }
+          ],
+          "serverLog": {
+            "alive": true,
+            "captured": true,
+            "lines": [
+              {
+                "stream": "stdout",
+                "line": " GET /api/cron/notify 200 in 43ms (next.js: 0.6ms, proxy.ts: 1.6ms, application-code: 40ms)"
+              },
+              {
+                "stream": "stderr",
+                "line": "[mailer/smtp] Error: getaddrinfo ENOTFOUND smtp.night-shift.test"
+              }
+            ]
+          }
+        }
+      },
+      "result": "not as expected",
+      "findings": [
+        {
+          "ruleId": "otherDestinationsDuringFault",
+          "evidence": {
+            "healthy.destinations": "[[\"chatapi.viber.com\",\"POST\",\"/pa/send_message\",\"97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060\"],[\"graph.facebook.com\",\"POST\",\"/v20.0/9000000000/messages\",\"97c3c8e4f762974e720c172132d8f1ceeb641413df57aa0627c469ace6f7f060\"]]",
+            "faulted.destinations": "[]"
+          }
+        }
+      ]
+    }
+  ]
+}
