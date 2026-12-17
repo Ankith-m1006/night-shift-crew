@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute } from 'node:path';
 import { LimitReached, StopRequested } from '../run.mjs';
-import { runCases } from './cases.mjs';
+import { faults, runCases } from './cases.mjs';
 
 const fail = reason => ({ pass: false, reason });
 const pass = reason => ({ pass: true, reason });
@@ -23,6 +23,47 @@ function healthyCalls(attempt, host) {
     keys(h.fake.map(c => [c.host, c.channel, c.method, c.path]))];
 }
 
+// A fixture recipient is a stable identity. Without one, distinct payloads
+// distinguish sends within a run; hashes need not survive regeneration.
+function destinations(fake) {
+  const byRoute = new Map();
+  for (const { host, method, path, fixtureRecipient, bodySha256 } of fake) {
+    const key = JSON.stringify([host, method, path]);
+    if (!byRoute.has(key)) byRoute.set(key, { host, method, path, recipients: new Set(), hashes: new Set() });
+    const group = byRoute.get(key);
+    if (fixtureRecipient != null) group.recipients.add(fixtureRecipient);
+    else group.hashes.add(bodySha256);
+  }
+  return [...byRoute.values()].map(g => ({ ...g, recipients: [...g.recipients].sort(), hashes: [...g.hashes].sort() }));
+}
+
+function covers(original, fixed) {
+  return original.every(o => fixed.some(f => o.host === f.host && o.method === f.method && o.path === f.path &&
+    o.recipients.every(r => f.recipients.includes(r)) && f.recipients.length + f.hashes.length >= o.recipients.length + o.hashes.length));
+}
+
+function compareFault(c, original, fixed, expected) {
+  const summary = row => row.attempts.map(a => ({ result: a.result, findings: findings(a),
+    applied: a.evidence?.faulted?.edge?.some(call => call.host === c.dependency && call.faultApplied && call.fault === c.fault) === true,
+    deliveries: Array.isArray(a.evidence?.faulted?.fake) ? destinations(a.evidence.faulted.fake) : null }));
+  const before = summary(original), after = summary(fixed);
+  const reasons = [];
+  if (![original, fixed].every(r => twice(r) && ['as expected', 'not as expected'].includes(r.result)) ||
+      ![...before, ...after].every(a => a.applied && a.deliveries)) reasons.push('Missing or inconsistent fault replay evidence.');
+  for (const [i, a] of after.entries()) {
+    const b = before[i];
+    if (!b) continue;
+    if (a.deliveries && b.deliveries && !covers(b.deliveries, a.deliveries)) reasons.push(`the fix delivers less than the original during ${c.fault}: original ${JSON.stringify(b.deliveries)}, fixed ${JSON.stringify(a.deliveries)}`);
+    const added = a.findings.filter(f => !b.findings.includes(f));
+    if (added.length) reasons.push(`New findings during ${c.fault}: ${added.join(', ')}`);
+  }
+  if (expected) {
+    if (!before.every(a => a.result === 'not as expected' && isDeepStrictEqual(a.findings, expected))) reasons.push('Original did not reproduce the confirmed findings twice.');
+    if (!after.every(a => a.result === 'as expected')) reasons.push('Fixed code did not yield “as expected” twice.');
+  }
+  return { fault: c.fault, original: before, fixed: after, pass: !reasons.length, reason: [...new Set(reasons)].join(' ') };
+}
+
 export async function replayProof({ ctx, caseDef, evidence, source, deps, patchFile, basePatch, openHarness }) {
   const reject = reason => ({ d: fail(reason), e: fail(reason) });
   if (![source, deps, patchFile, ...(basePatch === undefined ? [] : [basePatch])].every(p => typeof p === 'string' && isAbsolute(p))) return reject('Replay requires absolute source, dependency and patch paths.');
@@ -33,12 +74,12 @@ export async function replayProof({ ctx, caseDef, evidence, source, deps, patchF
       !evidence.attempts.every(a => a.result === 'not as expected' && isDeepStrictEqual(findings(a), expected))) return reject('Input does not confirm the same application findings twice.');
 
   openHarness ??= (await import('./pronto-cases.mjs')).openHarness;
+  const cases = faults.map(fault => fault === caseDef.fault ? caseDef : { ...caseDef, id: `${caseDef.id}-${fault}`, fault });
   async function replay(label) {
     const run = { dir: ctx.dir, config: ctx.config, log: ctx.log,
       path: (...parts) => ctx.path('replay', label, ...parts), checkpointGuard: where => ctx.checkpointGuard(`${label} replay: ${where}`) };
-    const [row] = await runCases({ cases: [caseDef], run,
+    return runCases({ cases, run, alwaysRepeat: true,
       openHarness: opts => openHarness({ ...opts, source, deps, patchFile: label === 'fixed' ? patchFile : basePatch }) });
-    return row;
   }
   let original, fixed;
   try {
@@ -48,13 +89,12 @@ export async function replayProof({ ctx, caseDef, evidence, source, deps, patchF
     if (err instanceof LimitReached || err instanceof StopRequested) throw err;
     return reject('Replay failed to finish or clean up.');
   }
-  const reproduced = original.result === 'not as expected' && twice(original) && original.attempts.every(a =>
-    isDeepStrictEqual(findings(a), expected) && a.evidence?.faulted?.edge?.some(c => c.host === caseDef.dependency && c.faultApplied && c.fault === caseDef.fault));
-  const repaired = fixed.result === 'as expected' && twice(fixed) && fixed.attempts.every(a => a.result === 'as expected');
-  const d = !reproduced ? fail('Original did not reproduce the confirmed findings twice with the specified fault.') :
-    !repaired ? fail('Fixed code did not yield “as expected” twice.') : pass('Both original attempts reproduced the findings and both fixed attempts were as expected.');
-  const calls = [...original.attempts, ...fixed.attempts].map(a => healthyCalls(a, caseDef.dependency));
-  const e = twice(original) && twice(fixed) && calls.every(c => c && isDeepStrictEqual(c, calls[0])) ?
+  const comparisons = cases.map((c, i) => compareFault(c, original[i], fixed[i], c.fault === evidence.fault ? expected : null));
+  const failures = comparisons.filter(row => !row.pass);
+  const d = { pass: !failures.length, reason: failures.length ? failures.map(r => r.reason).join(' ') : 'Confirmed repair; no fault gained findings or lost deliveries.', faults: comparisons };
+  const i = cases.indexOf(caseDef);
+  const calls = [...original[i].attempts, ...fixed[i].attempts].map(a => healthyCalls(a, caseDef.dependency));
+  const e = twice(original[i]) && twice(fixed[i]) && calls.every(c => c && isDeepStrictEqual(c, calls[0])) ?
     pass('All four healthy runs succeeded with matching outside calls.') : fail('Healthy flow did not succeed twice on both versions with matching recorded outside calls.');
   return { d, e };
 }

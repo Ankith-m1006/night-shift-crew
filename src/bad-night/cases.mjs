@@ -11,7 +11,7 @@ import { caseEvidence } from './case-evidence.mjs';
 
 const rules = 'no findings from evidence-rules R1 to R9';
 const recovery = 'the same flow succeeds once the dependency is healthy';
-const faults = ['http500', 'timeout', 'reset', 'refused', 'slow', 'bad_json', 'empty_body', 'rate_limit'];
+export const faults = ['http500', 'timeout', 'reset', 'refused', 'slow', 'bad_json', 'empty_body', 'rate_limit'];
 export function loadCases(dir, only) {
   const cases = [], ids = new Set();
   for (const file of readdirSync(dir).filter(f => f.endsWith('.json')).sort()) {
@@ -75,7 +75,7 @@ async function attempt(c, h, signal, run) {
 }
 const signature = a => JSON.stringify([a.result, a.findings?.map(f => f.ruleId).sort()]);
 
-export async function runCases({ cases, run, openHarness, patchFile, report = () => {}, unattended = false, signal }) {
+export async function runCases({ cases, run, openHarness, patchFile, report = () => {}, unattended = false, alwaysRepeat = false, signal }) {
   // Replay proofs are always fresh single passes. Only the cases CLI resumes/repeats.
   const results = new Map();
   if (unattended) for (const c of cases) {
@@ -111,7 +111,7 @@ export async function runCases({ cases, run, openHarness, patchFile, report = ()
         signal?.throwIfAborted();
         if (harness) {
           attempts.push(await attempt(c, harness, signal, run));
-          if (!attempts[0].result.startsWith('could not run')) attempts.push(await attempt(c, harness, signal, run));
+          if (alwaysRepeat || !attempts[0].result.startsWith('could not run')) attempts.push(await attempt(c, harness, signal, run));
         }
         const result = attempts.some(a => a.result === 'could not run') ? 'could not run' :
           attempts.length === 2 && signature(attempts[0]) !== signature(attempts[1]) ? 'flaky' : attempts[0].result;

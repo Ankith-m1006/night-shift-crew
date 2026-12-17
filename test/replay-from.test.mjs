@@ -67,6 +67,8 @@ test('replay uses the selected confirmed evidence and records its path', t => {
   assert.ok(read(`${stacked}/FIX-REPORT.md`).includes('`earlier.patch`'));
   assert.deepEqual(record.replayCode, { original: { commit: target.commit, patch: 'private/base.patch' }, fixed: { commit: target.commit, patch: 'fix.patch' } });
   const report = read(`${stacked}/FIX-REPORT.md`);
+  assert.equal(record.proof.d.faults.length, 8);
+  for (const row of record.proof.d.faults) assert.equal(report.split('\n').filter(line => line.startsWith(`  - ${row.fault}:`)).length, 1);
   assert.match(report, /\[Fixer prompt\]\(fixer\.prompt\.txt\)/);
   for (const side of ['original', 'fixed']) assert.ok(report.includes(`Judge d/e ${side}: \`${target.commit}\` + \`${record.replayCode[side].patch}\``));
   rmSync(join(root, 'earlier.patch'));
@@ -75,6 +77,36 @@ test('replay uses the selected confirmed evidence and records its path', t => {
   const replayed = JSON.parse(read(`${replayDir}/proof.json`));
   assert.equal(realpathSync(replayed.proof.e.basePatch), realpathSync(join(root, stacked, 'private/base.patch')));
   assert.equal(realpathSync(join(root, replayDir, replayed.replayCode.original.patch)), realpathSync(replayed.proof.e.basePatch));
+  // The saved a–c all passed, but a fresh Judge can disagree. The Fixer must not load.
+  writeFileSync(join(root, 'src/bad-night/case-fixer.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync('unexpected-fixer', 'loaded');`);
+  writeFileSync(join(root, stacked, 'fix.patch'), 'saved fixed code');
+  writeFileSync(join(root, 'src/bad-night/fix-checks.mjs'), `
+    import { readFileSync } from 'node:fs';
+    export function checkProof({ evidence, patchFile, basePatch }) {
+      return { a: { pass: evidence.attempts[0].findings[0].ruleId === 'R2' },
+        b: { pass: true, reason: readFileSync(basePatch, 'utf8') }, c: { pass: true, reason: readFileSync(patchFile, 'utf8') } };
+    }`);
+  const rejudge = ['bin/bad-night.mjs', 'rejudge', `--fix-run=${stacked}`];
+  for (const [label, rule, extra, status] of [['new', 'R2', [], 0], ['old', 'R1', [`--from=${path('old')}`], 1]]) {
+    const run = spawnSync(process.execPath, [...rejudge, ...extra], { cwd: root, encoding: 'utf8' });
+    assert.equal(run.status, status, run.stderr);
+    const dir = `runs/${/^Run: (rejudge-\S+)$/m.exec(run.stdout)[1]}`;
+    const result = JSON.parse(read(`${dir}/proof.json`)), report = read(`${dir}/FIX-REPORT.md`);
+    assert.equal(result.mode, 'rejudge');
+    assert.equal(result.fixRun, stacked);
+    assert.equal(result.from, path(label));
+    assert.equal(result.note, record.note);
+    assert.equal(result.proof.a.pass, status === 0);
+    assert.equal(result.proof.b.reason, 'fixture baseline');
+    assert.equal(result.proof.c.reason, 'saved fixed code');
+    assert.equal(result.proof.d.reason, rule);
+    assert.equal(realpathSync(result.proof.e.reason), realpathSync(join(root, stacked, 'fix.patch')));
+    assert.match(report, /Parts a–e were rerun/);
+    assert.doesNotMatch(report, /Only d–e were rerun/);
+    assert.ok(report.includes(`[Fixer prompt](../${stacked.slice(5)}/fixer.prompt.txt)`));
+  }
+  assert.throws(() => read('unexpected-fixer'), { code: 'ENOENT' });
+  assert.deepEqual(JSON.parse(read(`${stacked}/proof.json`)), record);
   evidence('new', ['R1', 'R2']);
   const rejected = spawnSync(process.execPath, [...args, `--from=${path('new')}`], { cwd: root, encoding: 'utf8' });
   assert.equal(rejected.status, 1);

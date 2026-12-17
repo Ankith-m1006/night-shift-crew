@@ -16,14 +16,14 @@ function setup(t, options = {}) {
     openHarness({ patchFile, source, deps }) {
       const fixed = patchFile === '/fix.patch';
       starts.push([source, deps, patchFile]);
-      let faulted = false;
-      return { setPlan(c) { faulted = !!c; }, restore() { restores.push(fixed); }, close() { closed.push(fixed); }, redact: s => s,
+      let faulted;
+      return { setPlan(c) { faulted = c?.fault; }, restore() { restores.push(fixed); }, close() { closed.push(fixed); }, redact: s => s,
         run() {
           const host = def.dependency, path = fixed && options.changed ? '/other' : '/send';
-          return { response: [{ status: faulted ? (fixed || options.notReproduced ? 502 : 504) : 200, body: faulted ? 'failed' : 'ok', headers: {}, complete: true }],
+          return { response: [{ status: faulted ? (options.newFinding && fixed && faulted === 'slow' ? 504 : !fixed && faulted === def.fault && !options.notReproduced ? 504 : 502) : 200, body: faulted ? 'failed' : 'ok', headers: {}, complete: true }],
             serverLog: { alive: true, lines: [] }, dbChanges: [], flowTimeoutMs: 1000, elapsedMs: 10,
-            appliedFaults: faulted ? [[host, def.fault]] : [], outsideCalls: { edge: [{ host, path, faultApplied: faulted, fault: faulted ? def.fault : null }],
-              fake: faulted ? [] : [{ originalHost: host, path, bodySha256: 'digest' }] } };
+            appliedFaults: faulted ? [[host, faulted]] : [], outsideCalls: { edge: [{ host, path, faultApplied: !!faulted, fault: faulted }],
+              fake: faulted ? (options.deliveries?.(faulted, fixed) ?? []) : [{ originalHost: host, path, bodySha256: 'digest' }] } };
         } };
     } };
   return { inputs, starts, closed, restores };
@@ -35,7 +35,12 @@ test('two clean attempts per version, separate records and fixed-only patch', as
   assert.equal(d.pass, true, d.reason); assert.equal(e.pass, true, e.reason);
   assert.deepEqual(starts, [['/source', '/deps', undefined], ['/source', '/deps', '/fix.patch']]);
   assert.deepEqual(closed, [false, true]);
-  assert.deepEqual(restores, [false,false,false,false,true,true,true,true]);
+  assert.deepEqual(restores, [...Array(32).fill(false), ...Array(32).fill(true)]);
+  assert.deepEqual(d.faults.map(r => r.fault).sort(), ['bad_json','empty_body','http500','rate_limit','refused','reset','slow','timeout']);
+  for (const row of d.faults) for (const side of ['original', 'fixed']) {
+    assert.equal(row[side].length, 2);
+    assert.ok(row[side].every(a => a.applied));
+  }
   for (const side of ['original', 'fixed']) assert.ok(existsSync(inputs.ctx.path('replay', side, 'cases', 'notification.json')));
 });
 test('stacked replay compares the base to the cumulative fix for both parts', async t => {
@@ -49,6 +54,31 @@ test('changed healthy call fails e independently; missing original finding fails
   assert.ok(changed.d.pass); assert.ok(!changed.e.pass);
   const absent = await replayProof(setup(t, { notReproduced: true }).inputs);
   assert.ok(!absent.d.pass); assert.ok(absent.e.pass);
+});
+test('lost fault-time receipt fails d and quotes both lists, but dropping a duplicate passes', async t => {
+  const receipt = bodySha256 => ({ host: 'secondary.invalid', method: 'POST', path: '/messages', bodySha256 });
+  for (const duplicate of [false, true]) {
+    const deliveries = (fault, fixed) => fault !== 'reset' ? [] : fixed ? [receipt('a')] : [receipt('a'), receipt(duplicate ? 'a' : 'b')];
+    const { d, e } = await replayProof(setup(t, { deliveries }).inputs);
+    assert.equal(e.pass, true);
+    assert.equal(d.pass, duplicate);
+    if (!duplicate) assert.match(d.reason, /the fix delivers less than the original during reset: original .*"a","b".*fixed .*"a"/);
+  }
+});
+test('a dropped destination or recipient cannot be replaced by another at the same count', async t => {
+  const receipt = { host: 'secondary.invalid', method: 'POST', path: '/send', fixtureRecipient: 1, bodySha256: 'first' };
+  for (const replacement of [[], [{ ...receipt, path: '/other' }], [{ ...receipt, fixtureRecipient: 2 }]]) {
+    const deliveries = (fault, fixed) => fault !== 'timeout' ? [] : fixed ? replacement : [receipt];
+    const { d, e } = await replayProof(setup(t, { deliveries }).inputs);
+    assert.equal(e.pass, true);
+    assert.equal(d.pass, false);
+    assert.match(d.reason, /the fix delivers less than the original during timeout/);
+  }
+});
+test('a new finding on a non-evidence fault fails d', async t => {
+  const { d } = await replayProof(setup(t, { newFinding: true }).inputs);
+  assert.equal(d.pass, false);
+  assert.match(d.reason, /New findings during slow: .*maxStatus/);
 });
 test('infrastructure findings cannot qualify a replay', async t => {
   const { inputs, starts } = setup(t);
