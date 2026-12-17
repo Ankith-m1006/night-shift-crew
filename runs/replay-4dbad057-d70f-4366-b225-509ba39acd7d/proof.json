@@ -1,0 +1,64 @@
+{
+  "id": "confirm-appointment-timeout",
+  "from": "runs/cases-d0a207e3-c9a0-40b6-8fb3-a86435987115/cases/confirm-appointment-timeout.json",
+  "fixRun": "runs/fix-46c2b01d-d192-4c70-991e-432aac2c0bb8",
+  "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+  "proof": {
+    "a": {
+      "pass": true,
+      "reason": "all discovered checks passed",
+      "checks": [
+        {
+          "id": "lint",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test:unit",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "tsc",
+          "status": "succeeded",
+          "exitCode": 0
+        }
+      ]
+    },
+    "b": {
+      "pass": true,
+      "reason": "new assertions failed on original",
+      "tests": [
+        "tests/unit/email-confirm-telegram.spec.ts"
+      ],
+      "failedAssertions": [
+        1
+      ]
+    },
+    "c": {
+      "pass": true,
+      "reason": "new tests passed on fixed code",
+      "tests": [
+        "tests/unit/email-confirm-telegram.spec.ts"
+      ],
+      "passedAssertions": [
+        1
+      ]
+    },
+    "d": {
+      "pass": false,
+      "reason": "Original did not reproduce the confirmed findings twice with the specified fault."
+    },
+    "e": {
+      "pass": true,
+      "reason": "All four healthy runs succeeded with matching outside calls."
+    }
+  },
+  "verdict": "not proven",
+  "note": "Telegram sends had no timeout, and `/api/email/confirm` ignored their failure results. Each Telegram send now aborts after three seconds. The route continues attempting other notifications and returns HTTP 502 with the failed deliveries instead of claiming success.\n\nA new Vitest regression stalls both owner and client Telegram sends and verifies that both are aborted and reported before the 15-second deadline. It failed on the original code; all 50 unit tests pass with the fix. Changes are uncommitted."
+}
