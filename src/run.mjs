@@ -25,7 +25,7 @@ export class StopRequested extends Error {}
 export class LimitReached extends Error {}
 
 export class Run {
-  constructor(runId, config = loadConfig()) {
+  constructor(runId, config = loadConfig(), initialState = {}) {
     this.id = runId;
     this.config = config;
     this.dir = join(CREW_ROOT, "runs", runId);
@@ -36,6 +36,7 @@ export class Run {
       // The deadline is fixed when the run is first created, so a restart cannot extend it.
       const startedAt = new Date();
       writeJsonAtomic(stateFile, {
+        ...initialState,
         runId,
         startedAt: startedAt.toISOString(),
         deadline: new Date(startedAt.getTime() + config.limits.maxMinutes * 60_000).toISOString(),

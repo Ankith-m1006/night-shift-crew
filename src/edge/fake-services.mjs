@@ -34,7 +34,7 @@ function jsonRecipient(profile, parts) {
   catch { return {}; } // Empty, malformed or oversized payload: no correlation.
 }
 
-export async function startFakeServices({ port = 0, logFile, recordBodies = false, planPath } = {}) {
+export async function startFakeServices({ port = 0, logFile, recordBodies = false, stampReceipts = false, planPath } = {}) {
   const calls = [], health = infrastructure();
   const server = createServer(async (req, res) => {
     const timestamp = new Date().toISOString();
@@ -55,7 +55,7 @@ export async function startFakeServices({ port = 0, logFile, recordBodies = fals
         hash?.update(chunk);
       }
       const entry = {
-        timestamp,
+        timestamp, ...(stampReceipts && { receivedAt: new Date().toISOString() }),
         originalHost, ...jsonRecipient(profile, parts),
         method: req.method,
         path: req.url.split(/[?#]/, 1)[0],
@@ -85,7 +85,7 @@ export async function startFakeServices({ port = 0, logFile, recordBodies = fals
   };
 }
 
-export async function startFakeSmtp({ port = 0, logFile, originalHost = null, planPath } = {}) {
+export async function startFakeSmtp({ port = 0, logFile, originalHost = null, stampReceipts = false, planPath } = {}) {
   const calls = [], health = infrastructure();
   const sockets = new Set();
   const server = createTcpServer(socket => {
@@ -118,7 +118,7 @@ export async function startFakeSmtp({ port = 0, logFile, originalHost = null, pl
             bodySize += line.length + 2;
             continue;
           }
-          const entry = { timestamp, channel: 'smtp', originalHost, recipientCount, bodySize, bodySha256: hash.digest("hex") };
+          const entry = { timestamp, ...(stampReceipts && { receivedAt: new Date().toISOString() }), channel: 'smtp', originalHost, recipientCount, bodySize, bodySha256: hash.digest("hex") };
           try {
             const profile = health.check('plan', () => forHost(readPlan(planPath).recipientProfiles, originalHost));
             if (recipientCount === 1) Object.assign(entry, identify(profile, address));

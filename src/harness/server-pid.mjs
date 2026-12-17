@@ -2,7 +2,7 @@
 // A PID file alone is not proof: the OS may have recycled the numeric group ID.
 import { execFileSync } from 'node:child_process';
 import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const fileFor = runDir => join(runDir, 'private', 'server.pid');
@@ -71,7 +71,17 @@ export async function cleanupStaleServers(runDir, options) {
   if (!lstatSync(runDir).isDirectory()) throw Error('Invalid run directory');
   const parent = dirname(runDir);
   for (const entry of readdirSync(parent, { withFileTypes: true })) {
-    if (entry.isDirectory()) await cleanupStaleServer(join(parent, entry.name), options);
+    if (!entry.isDirectory()) continue;
+    const other = join(parent, entry.name);
+    if (resolve(other) !== resolve(runDir) || options?.nonSalon) {
+      // An interrupted salon owns the live DB until that same run parks it.
+      // Even after its server has died, another run must not seed over it.
+      let state;
+      try { state = JSON.parse(readFileSync(join(other, 'private/salon/state.json'), 'utf8')); }
+      catch (err) { if (err.code !== 'ENOENT') throw Error('Unreadable salon recovery state'); }
+      if (state !== undefined && !['parked', 'idle'].includes(state?.phase)) throw Error('Resume the interrupted salon before opening another harness');
+    }
+    await cleanupStaleServer(other, options);
   }
   const dir = dirname(fileFor(runDir));
   const stat = lstatSync(dir, { throwIfNoEntry: false });

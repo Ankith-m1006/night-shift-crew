@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RunLog, verifyLog } from '../src/runlog.mjs';
+import { readJson } from '../src/run.mjs';
+import { outageAt, runSalon, salonOptions, validateScenario } from '../src/bad-night/salon.mjs';
+
+const scenario = readJson(new URL('../scenarios/pronto/salon-night.json',import.meta.url));
+test('authored half-open windows return to healthy and a tick can straddle the SMTP end', () => {
+  validateScenario(scenario);
+  for (const window of scenario.outages) {
+    assert.equal(outageAt(scenario,window.startMinute-0.01),null);
+    assert.deepEqual(outageAt(scenario,window.startMinute),window);
+    assert.equal(outageAt(scenario,window.endMinute),null);
+  }
+  assert.equal(outageAt(scenario,255).fault,'reset');
+  assert.equal(outageAt(scenario,270),null);
+  assert.throws(() => validateScenario({...scenario,outages:[...scenario.outages].reverse()}));
+  assert.deepEqual(salonOptions(['--scenario=a','--tick-seconds=2','abc','--patch=b']),{file:'a',tickSeconds:2,id:'abc',patch:'b'});
+  for (const bad of ['0','-1','1.5','abc','Infinity']) assert.throws(() => salonOptions(['--scenario=a',`--tick-seconds=${bad}`]));
+});
+
+function suite(t) {
+  const dir = mkdtempSync(join(tmpdir(),'salon-test-'));
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const start = Date.parse('2026-01-01T00:00:00Z'), tickMs = 1000;
+  let clock = start, closed = 0;
+  const plans = [], flow = {steps:[]};
+  const run = { dir, path:(...parts) => join(dir,...parts), log:new RunLog(join(dir,'log.jsonl')),
+    state:{startedAt:new Date(start).toISOString(),salon:{scenario,flow,tickMs,shortened:true}}, config:{} };
+  const h = { setPlan:p => plans.push(p?.fault ?? null), run:f => {
+    assert.deepEqual(f,flow); return {response:[{status:200,body:'ok'}],outsideCalls:{edge:[],fake:[]}};
+  }, salonEvidence:() => ({db:{'public.appointments':new Map()},edge:[],receipts:[]}), redact:v=>v, quiesce:()=>{}, close:()=>{closed++;} };
+  const execute = extra => runSalon({run,openHarness:({salon})=>{assert.deepEqual(salon.fixture.dueMinutes,[3/60,8/60,16/60]);return h;},now:()=>clock,sleep:ms=>{clock+=ms;},...extra});
+  return {run,h,plans,execute,closed:()=>closed, jump:offset=>{clock=start+offset;}};
+}
+
+test('resume logs each elapsed slot, reconciles an interrupted attempt, and waits for the next wall-clock boundary', async t => {
+  const s = suite(t);
+  const first = s.h.run;
+  s.h.run = () => { throw Error('connection lost'); };
+  await assert.rejects(s.execute(),/connection lost/);
+  s.jump(3250);
+  s.h.run = first;
+  await s.execute();
+  assert.deepEqual(s.run.log.entries().filter(x=>x.event==='tick.missed').map(x=>[x.data.index,x.data.gapMs]),[[1,2250],[2,1250],[3,250]]);
+  const started = s.run.log.entries().filter(x=>x.event==='tick.started');
+  assert.deepEqual(started.slice(0,2).map(x=>x.data.index),[0,4]);
+  assert.ok(started.every(x=>x.data.at === x.data.scheduledAt));
+  assert.equal(s.plans[1],'http500');
+  assert.equal(readJson(s.run.path('ticks','0.json')).outcome,'interrupted; response unknown');
+  assert.deepEqual(readJson(s.run.path('ticks','4.json')).response,[{status:200,body:'ok'}]);
+  assert.equal(s.closed(),2);
+  assert.equal(verifyLog(s.run.path('log.jsonl')).ok,true);
+  const report = readFileSync(s.run.path('SALON-REPORT.md'),'utf8');
+  assert.match(report,/SHORTENED TICKS: test, not a real night/);
+  await s.execute({openHarness:()=>assert.fail('complete night must not reopen')});
+});
+
+test('kill after reserving a slot never reissues the uncertain request', async t => {
+  const s = suite(t);
+  const at = Date.parse(s.run.state.startedAt);
+  s.run.log.append('salon.open',{});
+  s.run.log.append('tick.started',{index:0,at,scheduledAt:at,plan:'healthy'});
+  s.jump(2000);
+  await s.execute();
+  const events = s.run.log.entries();
+  assert.deepEqual(events.filter(e=>e.event==='tick.started').slice(0,2).map(e=>e.data.index),[0,2]);
+  assert.equal(events.find(e=>e.event==='tick.missed').data.index,1);
+  assert.equal(events.find(e=>e.event==='tick.finished').data.outcome,'interrupted; response unknown');
+});
+
+test('CLI persists and reuses the short-test interval and patch without a live run', t => {
+  const root = mkdtempSync(join(tmpdir(),'salon-cli-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  for (const path of ['bin','src','scenarios','flows','crew.config.json']) cpSync(new URL(`../${path}`,import.meta.url),join(root,path),{recursive:true});
+  writeFileSync(join(root,'src/bad-night/pronto-cases.mjs'),`import {writeFileSync} from 'node:fs';
+    export function openHarness({runDir}) {
+      writeFileSync(runDir+'/STOP','stop');
+      return {salonEvidence:()=>({db:{'public.appointments':[]},edge:[],receipts:[]}),quiesce(){},close(){}};
+    }`);
+  writeFileSync(join(root,'fix.patch'),'test patch');
+  const command = extra => spawnSync(process.execPath,['bin/bad-night.mjs','salon','--scenario=scenarios/pronto/salon-night.json','test-night',...extra],{cwd:root,encoding:'utf8'});
+  const dir = join(root,'runs','test-night');
+  for (const extra of [['--tick-seconds=2','--patch=fix.patch'],[]]) {
+    const answer = command(extra);
+    assert.match(answer.stderr,/Salon stopped/);
+    assert.match(answer.stdout,/SHORTENED TICKS: test, not a real night/);
+    const {salon} = readJson(join(dir,'state.json'));
+    assert.equal(salon.tickSeconds,2);
+    assert.equal(salon.tickMs,2000);
+    assert.equal(salon.shortened,true);
+    assert.equal(readFileSync(join(dir,'private','salon.patch'),'utf8'),'test patch');
+    assert.match(readFileSync(join(dir,'SALON-REPORT.md'),'utf8'),/SHORTENED TICKS/);
+  }
+  assert.equal(command(['--tick-seconds=3']).status,1);
+});
+
+test('a suspended process skips slots rather than firing a catch-up burst', async t => {
+  const s = suite(t);
+  let elapsed = 0;
+  await s.execute({sleep:ms=>{elapsed += elapsed === 0 ? 4600 : ms; s.jump(elapsed);}});
+  assert.deepEqual(s.run.log.entries().filter(x=>x.event==='tick.missed').map(x=>x.data.index),[1,2,3,4]);
+  assert.equal(s.plans.length,22);
+});

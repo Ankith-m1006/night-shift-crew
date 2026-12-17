@@ -95,6 +95,7 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 012 Fix-and-prove step (Fixer + Judge v2). Tirion's session ended on a permission request before its own real run; Claude Code ran the tests and the real fix command | `docs/build-log/012-fixer-judge-v2.prompt.md` | Tirion |
 | 012b Seed conflict between sessions fixed; replay-only command | `docs/build-log/012b-replay-only.prompt.md` | Tirion |
 | 013 Hardening: per-case reseed, resume, signals and port cleanup, DB timeouts, keep-awake, multi-pass; fallback-aware rules; neutral fake replies | `docs/build-log/013-hardening.prompt.md` | Tirion |
+| 025 Salon night: real 15-minute ticks, predefined outage schedule, owed/delivered ledger, resumable with missed ticks logged | `docs/build-log/025-salon-night.prompt.md` | Tirion |
 | 024 Responses kept in evidence; fake SMTP routing kept across plan reloads (a harness bug behind an ECONNREFUSED); slow case | `docs/build-log/024-response-body-and-smtp.prompt.md` | Tirion |
 | 023 SonarQube fixes: deterministic sorts, linear-time redaction scan, fresh default object, tsconfig cursor | `docs/build-log/023-sonar-fixes-3.prompt.md` | Tirion |
 | 022, 022b R6 accepts a response that names or counts failed deliveries; part e compares outside calls and recipients, excludes only the app's own backend (reported as information); per-send start times; refused case | `docs/build-log/022-r6-and-part-e.prompt.md`, `022b-narrow-part-e.prompt.md` | Tirion |

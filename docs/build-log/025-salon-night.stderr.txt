@@ -1,0 +1,57 @@
+tirion: session sess_9d20e4413903339a
+tool: list_dir · .
+tool: glob · **/*brief*
+tool: shell · ls src/bad-night test && cat bin/bad-night.mjs flows/pronto/scheduled-notifications.json package.json
+tool: grep · dueRecipients|caffeinate|class RunLog
+tool: shell · cat src/bad-night/cases.mjs src/bad-night/pronto-cases.mjs && ls targets/pronto && cat test/harness-lifecycle.test.mjs
+tool: delegate
+subagent: #1 Implement durable salon mode in existing · started · gpt-6.2-astra
+tool: delegate
+subagent: #2 Implement src/bad-night/salon-ledger.mjs · started · gpt-6.2-astra
+tool: shell · cat src/run.mjs src/runlog.mjs src/bad-night/case-evidence.mjs src/judge/observe.mjs src/harness/env.mjs && cat test/cases.test.mjs
+tool: task_message
+tool: task_message
+tool: shell · cat crew.config.json targets/pronto/adapter.mjs && ls docs/build-log && git status --short
+tool: grep · new Run\(|['"]runs['"/]|CREW_ROOT
+tool: write_file · scenarios/pronto/salon-night.json
+tool: read_slice · targets/pronto/adapter.mjs
+tool: task_message
+tool: write_file · src/bad-night/salon.mjs
+tool: answer_question
+tool: answer_question · failed: fixture has no choice "1"; its choices are:
+tool: task_message
+tool: answer_question
+tool: apply_patch · src/bad-night/salon.mjs
+tool: shell · node --check src/bad-night/salon.mjs && node --check bin/bad-night.mjs
+tool: write_file · test/salon.test.mjs
+subagent: #2 Implement src/bad-night/salon-ledger.mjs · completed · Implemented `src/bad-night/salon-ledger.mjs` and `test/salon-ledger.test.mjs`. The ledger uses confirmed fixture appointments to determine when reminders became owed and fake-service receipts to prove delivery. Replaying cumulative evidence preserves duplicates without double-counting. Verified the cached target’s 25-hour eligibility boundary and coordinated fixture timing with the parent. Reports show delivery delays, duplicates, outstanding reminders, and deliveries during and after each outage, with the shortened-ticks warning when applicable. All three scoped tests passed. No live run, commit, or changes under `runs/`. · gpt-6.2-astra · 2m 53s
+tool: apply_patch · src/bad-night/salon.mjs
+tool: shell · cat src/bad-night/salon-ledger.mjs test/salon-ledger.test.mjs && node --test test/salon.test.mjs
+tool: shell · cat src/bad-night/salon-ledger.mjs test/salon-ledger.test.mjs && node --test test/salon.test.mjs · failed: exit 1
+tool: shell · ls .cache && cat test/replay-from.test.mjs && cat src/harness/db.mjs
+tool: apply_patch · test/salon.test.mjs
+tool: shell · node --test test/salon.test.mjs
+tool: read_slice · src/edge/fake-services.mjs
+tool: grep · timestamp|bodySize|startOffsetMs
+tool: glob · **/cron/notify/route.*
+tool: read_slice · .cache/target/78ae2ba4a673e2f4ff965ca4d65b78d6a5489188/app/api/cron/notify/route.ts
+tool: apply_patch · src/edge/fake-services.mjs
+tool: task_message
+tool: write_file · docs/scenarios.md
+subagent: #1 Implement durable salon mode in existing · completed · Implemented durable salon mode in `src/bad-night/pronto-cases.mjs`, `src/harness/salon-store.mjs`, `src/harness/server-pid.mjs`, and `targets/pronto/adapter.mjs`. Salon mode exposes `salonEvidence()` and `quiesce()`. Existing case mode retains its baseline-restore behavior. Clean stop checkpoints the salon DB before restoring the original. After a kill, resume uses the live dedicated Postgres DB and cumulative receipt and edge logs rather than replaying the fixture. This assumes no external writer modifies that DB between kill and resume. Added lifecycle and due-time tests in `test/harness-lifecycle.test.mjs`. All 12 harness tests, syntax checking, and targeted diff checks passed. No live harness run or commit. · gpt-6.2-astra · 4m 35s
+tool: diff_context
+tool: diff_context
+tool: grep · callLog|lockedSandbox|allowWrite|planPath
+tool: apply_patch · src/bad-night/pronto-cases.mjs
+tool: read_slice · src/harness/server.mjs
+tool: apply_patch · src/bad-night/salon.mjs
+tool: read_slice · test/crew.test.mjs
+tool: apply_patch · src/run.mjs
+tool: apply_patch · test/salon.test.mjs
+tool: shell · files=(); for f in test/*.test.mjs; do if [[ $f != test/isolation.test.mjs ]]; then files+=("$f"); fi; done; node --test "${files[@]}"
+tool: shell · files=(); for f in test/*.test.mjs; do if [[ $f != test/isolation.test.mjs ]]; then files+=("$f"); fi; done; node --test "${files[@]}" · failed: exit 1
+tool: read_slice · test/fixtures/smtp-check.mjs
+tool: apply_patch · src/edge/fake-services.mjs
+tool: shell · git diff --check && node --test test/case-fixer.test.mjs test/case-requests.test.mjs test/cases.test.mjs test/crew.test.mjs test/edge.test.mjs test/evidence-rules.test.mjs test/fix-checks.test.mjs test/fix-replay.test.mjs test/fix-verdict.test.mjs test/harness-lifecycle.test.mjs test/harness.test.mjs test/limit-flags.test.mjs test/neutral-replies.test.mjs test/order.test.mjs test/private-cleanup.test.mjs test/recorder.test.mjs test/replay-from.test.mjs test/runlog.test.mjs test/salon-ledger.test.mjs test/salon.test.mjs test/scout-static.test.mjs test/tools.test.mjs
+tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+tirion: completed in 8m 08s · 47 tool calls · 2 failed · at least 15 files · gpt-6.2-astra · 2,471,611 input and 25,830 output tokens · $3.07 · session sess_9d20e4413903339a

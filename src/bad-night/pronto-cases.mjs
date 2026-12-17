@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prontoNeutralReplies } from '../../targets/pronto/neutral-replies.mjs';
 import * as pronto from '../../targets/pronto/adapter.mjs';
@@ -7,6 +7,7 @@ import { oneRulePlan, slowDelayMs, writePlan } from '../edge/plan.mjs';
 import { dumpDatabase, readTables, restoreDatabase } from '../harness/db.mjs';
 import { buildEnv, SMTP_HOST } from '../harness/env.mjs';
 import { buildPlan, cleanupStaleServers, startServer } from '../harness/server.mjs';
+import { openSalonStore } from '../harness/salon-store.mjs';
 import { observe } from '../judge/observe.mjs';
 import { CREW_ROOT } from '../run.mjs';
 import { applyPatch, ensureDeps, ensureSource, makeWorkspace } from '../target.mjs';
@@ -19,7 +20,7 @@ const socketFaults = ['timeout', 'slow', 'reset', 'refused'];
 const httpFaults = [...socketFaults, 'http500', 'rate_limit', 'bad_json', 'empty_body'];
 const stageError = stage => Object.assign(Error(`Pronto harness: ${stage}`), { stage });
 
-export async function openHarness({ runDir, config, cases, source, deps, patchFile, signal }) {
+export async function openHarness({ runDir, config, cases, source, deps, patchFile, signal, salon }) {
   let stage = 'configuration', server, closing;
   const cleanups = [], secrets = [];
   const redact = text => [...new Set(secrets)].filter(Boolean).sort((a,b) => b.length-a.length)
@@ -46,7 +47,7 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
       allowed.get(dependency).add(fault);
     }
     stage = 'stale server cleanup';
-    await cleanupStaleServers(runDir);
+    await cleanupStaleServers(runDir, { nonSalon: !salon });
     signal?.throwIfAborted();
     stage = 'target cache';
     source ??= ensureSource(target);
@@ -61,8 +62,11 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
     }
     const privateDir = join(runDir, 'private');
     await mkdir(privateDir, { recursive: true, mode: 0o700 });
-    const archiveDir = await mkdtemp(join(privateDir, `pronto-${process.pid}-`));
-    cleanups.push(() => rm(archiveDir, { recursive: true, force: true }));
+    const archiveDir = salon ? join(privateDir, 'salon') : await mkdtemp(join(privateDir, `pronto-${process.pid}-`));
+    if (salon) {
+      if (!Number.isSafeInteger(salon.startedAt) || !Number.isInteger(salon.fixture?.dueRecipients) || salon.fixture.dueRecipients < 1 || salon.fixture.dueRecipients > 3 || !Array.isArray(salon.fixture.dueMinutes)) throw stageError('salon fixture');
+      await mkdir(archiveDir, { recursive: true, mode: 0o700 });
+    } else cleanups.push(() => rm(archiveDir, { recursive: true, force: true }));
     stage = 'local backend';
     const local = pronto.backendEnv();
     secrets.push(local.NEXT_PUBLIC_SUPABASE_ANON_KEY, local.SUPABASE_SERVICE_ROLE_KEY, local.DATABASE_URL, decodeURIComponent(new URL(local.DATABASE_URL).password));
@@ -76,37 +80,51 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
       return [name, env[name]];
     }));
     const db = { container: pronto.containerName(), schemas: pronto.schemas, user: pronto.databaseRole, dumpPath: join(archiveDir, 'baseline.dump') };
-    stage = 'migration';
-    await pronto.migrate({ workspace, env });
-    // Keep a second archive of the migrated, pre-fixture DB for teardown. Do
-    // not leave the due appointment or discard a previous fixture's dedup rows.
-    signal?.throwIfAborted();
-    stage = 'pre-seed dump';
-    const original = { ...db, dumpPath: join(archiveDir, 'pre-seed.dump') };
-    await dumpDatabase(original);
+    async function migrate() {
+      stage = 'migration';
+      await pronto.migrate({ workspace, env });
+      signal?.throwIfAborted();
+    }
     async function restoreFrom(archive) {
       await stopServer(); // No pending requests or stale connections while restoring.
       await restoreDatabase(archive);
       await pronto.afterRestore(archive);
     }
-    cleanups.push(() => restoreFrom(original));
-    stage = 'seed';
-    const seeded = await pronto.seed({ workspace, env });
-    dummySecrets.push(...seeded.dummySecrets);
-    secrets.push(...seeded.dummySecrets);
-    signal?.throwIfAborted();
-    stage = 'baseline dump';
-    await dumpDatabase(db);
+    async function seed() {
+      stage = 'seed';
+      const seeded = await pronto.seed({ workspace, env });
+      dummySecrets.push(...seeded.dummySecrets);
+      secrets.push(...seeded.dummySecrets);
+      signal?.throwIfAborted();
+    }
+    if (salon) {
+      stage = 'salon state';
+      await openSalonStore({ dir: archiveDir, identity: JSON.stringify([target.commit, salon.startedAt, salon.fixture.dueMinutes]),
+        capture: dumpPath => dumpDatabase({ ...db, dumpPath }), restore: dumpPath => restoreFrom({ ...db, dumpPath }),
+        registerClose: dispose => cleanups.push(async () => { await stopServer(); await dispose(); }),
+        initialize: async () => { await migrate(); await seed(); await pronto.prepareCaseFixture({ workspace, env, caseStartedAt: salon.startedAt, fixture: salon.fixture }); } });
+    } else {
+      await migrate();
+      stage = 'pre-seed dump';
+      const original = { ...db, dumpPath: join(archiveDir, 'pre-seed.dump') };
+      await dumpDatabase(original);
+      cleanups.push(() => restoreFrom(original));
+      await seed();
+      stage = 'baseline dump';
+      await dumpDatabase(db);
+    }
     async function restore(caseStartedAt, fixture) {
+      if (salon) throw stageError('salon cannot restore a case baseline');
       await restoreFrom(db);
       signal?.throwIfAborted();
       await pronto.prepareCaseFixture({ workspace, env, caseStartedAt, fixture });
     }
     stage = 'fake services';
-    const planPath = join(root, 'plan.json'), fakeServiceLog = join(root, 'fake.jsonl');
-    const http = await startFakeServices({ planPath, logFile: fakeServiceLog, recordBodies: true });
+    const planPath = join(root, 'plan.json'), fakeServiceLog = join(salon ? archiveDir : root, 'fake.jsonl');
+    if (salon) await writeFile(fakeServiceLog, '', { flag: 'a', mode: 0o600 });
+    const http = await startFakeServices({ planPath, logFile: fakeServiceLog, recordBodies: true, stampReceipts: !!salon });
     cleanups.push(http.close);
-    const smtp = await startFakeSmtp({ planPath, logFile: fakeServiceLog, originalHost: smtpHost });
+    const smtp = await startFakeSmtp({ planPath, logFile: fakeServiceLog, originalHost: smtpHost, stampReceipts: !!salon });
     cleanups.push(smtp.close);
     const callLog = join(workspace, '.night-shift-calls.jsonl');
     const healthy = buildPlan({ staticMap, neutralReplies: prontoNeutralReplies,
@@ -118,7 +136,13 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
         ...(c.fault === 'slow' && { delayMs: slowDelayMs(config.limits.flowTimeoutMs, config.limits.slowFraction) }) }, healthy));
     }
     setPlan(null);
-    await writeFile(callLog, '', { mode: 0o600 });
+    if (salon) {
+      // The preload may write only inside the confined workspace. Link just
+      // the edge log there; the DB archives and fake receipts remain private.
+      const durable = join(archiveDir, 'edge.jsonl');
+      await writeFile(durable, '', { flag: 'a', mode: 0o600 });
+      await link(durable, callLog);
+    } else await writeFile(callLog, '', { mode: 0o600 });
     const { command, args } = pronto.devCommand(workspace);
     async function run(flow) {
       const requests = requestsForFlow(flow, serviceEnv);
@@ -135,7 +159,13 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
       obs.serverLog = { alive: server.alive(), captured: true, lines: server.logLines(mark) };
       return obs;
     }
-    return { restore, setPlan, run, close, dummySecrets, redact, backendEndpoint };
+    async function salonEvidence() {
+      http.assertHealthy(); smtp.assertHealthy();
+      const rows = async path => (await readFile(path, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
+      const [receipts, edge, tables] = await Promise.all([rows(fakeServiceLog), rows(callLog), readTables(db)]);
+      return { receipts, edge, db: tables };
+    }
+    return { restore, setPlan, run, close, dummySecrets, redact, backendEndpoint, ...(salon && { salonEvidence, quiesce: stopServer }) };
   } catch (err) {
     // Keep the primary failure even if restoring the pre-seed state also fails.
     const failure = stageError(stage);
