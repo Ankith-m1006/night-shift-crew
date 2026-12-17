@@ -1,0 +1,60 @@
+tirion: session sess_c6af35f80e120632
+tool: glob · **/*brief*
+tool: list_dir · .
+tool: list_dir · docs
+tool: repo_map
+tool: delegate
+subagent: #1 Implement brief items 1 · started · gpt-6.2-astra
+tool: delegate
+subagent: #2 Implement rules and edge behavior brief · started · gpt-6.2-astra
+tool: delegate
+subagent: #3 Implement brief item 4 fake services · started · gpt-6.2-astra
+tool: shell · cat src/bad-night/pronto-cases.mjs src/bad-night/cases.mjs src/bad-night/case-evidence.mjs bin/bad-night.mjs src/limit-flags.mjs; ls test
+tool: shell · cat test/cases.test.mjs src/run.mjs src/judge/observe.mjs src/judge/evidence-rules.mjs src/edge/node-http.mjs src/edge/fetch.mjs bin/night-shift.mjs crew.config.json src/bad-night/fix-replay.mjs
+tool: shell · cat src/edge/plan.mjs src/edge/fetch.mjs src/edge/fake-services.mjs src/harness/server.mjs src/bad-night/fix-replay.mjs; cat crew.config.json; cat docs/cases.md
+tool: shell · head -30 src/edge/node-http.mjs; tail -35 src/judge/evidence-rules.mjs; cat docs/cases.md bin/night-shift.mjs; cat src/runlog.mjs; git status --short
+tool: apply_patch · src/bad-night/case-evidence.mjs
+tool: apply_patch · src/bad-night/cases.mjs
+tool: shell · node --check src/bad-night/cases.mjs && node --check bin/bad-night.mjs
+tool: grep · new Run\(|runs/|sandbox-exec|Seatbelt|skip:|isolation\.test
+tool: shell · cat test/harness.test.mjs test/limit-flags.test.mjs; cat targets/pronto/adapter.mjs; cat package.json
+subagent: #3 Implement brief item 4 fake services · completed · `src/edge/fake-services.mjs` now supports static JSON replies keyed by original hostname. Unmapped hosts retain the existing `{ id, ok: true }` fallback; request recording is unchanged. `targets/pronto/neutral-replies.mjs` defines minimal replies based on the pinned clients: Telegram checks `ok`, Viber requires numeric `status: 0`, WhatsApp parses JSON and checks HTTP success, and Resend reads `data.id`. **Parent integration:** In `src/bad-night/pronto-cases.mjs`, import `{ prontoNeutralReplies }` from `../../targets/pronto/neutral-replies.mjs` and pass `neutralReplies: prontoNeutralReplies` to `startFakeServices`. No plan change is needed. `node --test test/neutral-replies.test.mjs` passed using loopback only. No real cases or isolation tests ran; `runs/` and README were untouched. · gpt-6.2-astra · 1m 35s
+tool: apply_patch · src/bad-night/cases.mjs
+tool: delegate_continue · Brief explicitly says configurable per original host *in the plan*. Please implement the plan field in healthyPlan and oneRulePlan, allow buildPlan to accept it (edit just buildPlan lines in server.mjs since another writer owns PID below), and wire fake service to use active plan via planPath including plan changes; test healthy/faulted plan changes. Report API to parent, do not edit pronto-cases.
+subagent: #3 Brief explicitly says configurable · started · gpt-6.2-astra
+tool: task_message
+tool: read_slice · src/bad-night/cases.mjs
+tool: apply_patch · src/bad-night/cases.mjs
+subagent: #3 Brief explicitly says configurable · completed · `neutralReplies` is now a plan field. `buildPlan` and `healthyPlan` accept it; `oneRulePlan` preserves it. The fake HTTP service reads `planPath` per request, so plan changes take effect without restarting it. Unmapped hosts retain the generic success reply. **Parent wiring in `pronto-cases.mjs`:** Declare `planPath` before starting the fake, pass `planPath` to `startFakeServices`, and pass `neutralReplies: prontoNeutralReplies` to `buildPlan`. Import `prontoNeutralReplies` from `../../targets/pronto/neutral-replies.mjs`. The plan file need not exist until the first request. `node --test test/neutral-replies.test.mjs` passed on loopback, including healthy → faulted → healthy reply changes. No real cases or isolation tests ran; `pronto-cases.mjs`, `runs/`, and README were untouched. · gpt-6.2-astra · 53s
+tool: shell · cat src/bad-night/fix.mjs; cat .gitignore; cat test/case-requests.test.mjs
+tool: shell · cat targets/pronto/neutral-replies.mjs; cat bin/harness-check.mjs; cat src/edge/plan.mjs; head -55 src/edge/fake-services.mjs; cat test/neutral-replies.test.mjs
+tool: apply_patch · src/bad-night/pronto-cases.mjs
+tool: shell · node --test test/cases.test.mjs test/fix-replay.test.mjs
+tool: shell · node --test test/cases.test.mjs test/fix-replay.test.mjs · failed: exit 1
+tool: apply_patch · src/bad-night/case-evidence.mjs
+subagent: #2 Implement rules and edge behavior brief · completed · Implemented multi-destination delivery checks in R3, R6, R7 and R9, and changed R2 to require elapsed time above the flow budget. Node HTTP timeout faults now emit the advisory `timeout` event without aborting the request. **Integration needed:** In `pronto-cases.mjs`, import `slowDelayMs` from `../edge/plan.mjs` and replace the full-budget slow delay with `slowDelayMs(config.limits.flowTimeoutMs, config.limits.slowFraction)`. The helper and configuration default to 50%. Changed the evidence rules, Node HTTP and plan modules, `crew.config.json`, both relevant test files, and `docs/cases.md`. All 29 scoped tests passed, including sample-app fallback and dropped-delivery cases. No isolation or real cases ran. Fallback matching uses surplus receipts with an identical nonempty payload h …[cut] · gpt-6.2-astra · 3m 48s
+tool: diff_context
+tool: shell · sed -n '62,155p' src/judge/evidence-rules.mjs; cat docs/cases.md; cat src/harness/server-pid.mjs; head -125 src/harness/server.mjs; cat test/evidence-rules.test.mjs
+tool: delegate_continue · Address different provider encodings: raw byte hash alone misses Telegram -> Viber which sends different JSON for same logical delivery. Implement a privacy-preserving logical identity for receipts, usable with actual authored fixture flows. E.g. per-case sender plan configure synthetic recipient alias map (known fixture Telegram chat / Viber id / WhatsApp number / email -> same fixture entity), capture logical recipient token from bounded HTTP JSON recipient fields or SMTP RCPT envelope without exposing addresses; for these one-notification-per-user flows a surplus receipt to that fixture entity is a fallback. Keep conservative matching elsewhere, don't conflate distinct known recipients. Test different bodies/different recipients, update dated doc. You own fake-services/neutral re …[cut]
+subagent: #2 Address different provider encodings · started · gpt-6.2-astra
+tool: apply_patch · src/bad-night/pronto-cases.mjs
+tool: shell · node --check src/bad-night/pronto-cases.mjs && node --test test/cases.test.mjs
+tool: shell · cat src/harness/db.mjs; cat src/edge/node-http.mjs; cat src/bad-night/recorder.mjs; git ls-files '*.dump'
+subagent: #1 Implement brief items 1 · completed · Implemented neutral baseline seeding, per-case reminder fixtures, bounded Docker and DB commands, private dump-path enforcement, and server PID tracking. Integration APIs: - Call `pronto.prepareCaseFixture({ workspace, env, caseStartedAt })` after each phase restore, reusing the same epoch-millisecond timestamp throughout a case. - Call `await cleanupStaleServers(runDir)` before DB setup. Pass `{ runDir, signal }` to `startServer`. Cleanup scans sibling runs and refuses to signal active or unverifiable process groups. - DB helpers accept optional `timeoutMs`, defaulting to 120 seconds. Keep the existing archive-directory teardown. Changed `.gitignore`, `targets/pronto/adapter.mjs`, `src/harness/{db,server,server-pid}.mjs`, and `test/harness-lifecycle.test.mjs`. All eight scoped unit …[cut] · gpt-6.2-astra · 4m 51s
+tool: task_output · 2
+tool: grep · delayMs
+tool: apply_patch · src/bad-night/cases.mjs
+tool: shell · cat test/harness-lifecycle.test.mjs; cat test/fixtures/smtp-check.mjs; cat src/edge/preload.mjs
+tool: task_message
+tool: apply_patch · src/bad-night/cases.mjs
+tool: read_slice · src/bad-night/pronto-cases.mjs
+tool: apply_patch · test/cases.test.mjs
+tool: grep · afterRestore|cli\(executable\('docker'\)
+tool: task_output · 81
+subagent: #2 Address different provider encodings · completed · Implemented cross-provider fallback matching using a synthetic fixture-recipient ordinal. Telegram and Viber can now encode the same notification differently without triggering a finding. A receipt for another recipient does not count, even at the same destination. HTTP and SMTP receipts record no raw recipient address. Both fakes now expose `assertHealthy()` for plan-read and receipt-write errors. HTTP computes the reply before recording acceptance; client aborts are not infrastructure failures. **Parent wiring in `pronto-cases.mjs`:** pass `recipientProfiles: pronto.fixtureRecipientProfiles(smtpHost)` to `buildPlan`, pass `planPath` to `startFakeSmtp`, and call `http.assertHealthy()` and `smtp.assertHealthy()` after each observation. Updated the fakes, plan builders, fixture adapt …[cut] · gpt-6.2-astra · 3m 22s
+tool: shell · cat src/edge/fake-services.mjs; cat src/bad-night/case-evidence.mjs; sed -n '64,108p' src/judge/evidence-rules.mjs; tail -45 targets/pronto/adapter.mjs; cat docs/cases.md
+tool: apply_patch · src/bad-night/pronto-cases.mjs
+tool: shell · node --check src/bad-night/pronto-cases.mjs && git diff --check && tests=(); for file in test/*.test.mjs; do if [[ "$file" != test/isolation.test.mjs ]]; then tests+=("$file"); fi; done; node --test "${tests[@]}"
+tool: shell · node --test test/case-requests.test.mjs test/cases.test.mjs test/crew.test.mjs test/edge.test.mjs test/evidence-rules.test.mjs test/fix-checks.test.mjs test/fix-replay.test.mjs test/fix-verdict.test.mjs test/harness-lifecycle.test.mjs test/harness.test.mjs test/limit-flags.test.mjs test/neutral-replies.test.mjs test/order.test.mjs test/recorder.test.mjs test/runlog.test.mjs test/scout-static.test.mjs test/tools.test.mjs
+tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+tirion: completed in 8m 58s · 46 tool calls · 1 failed · at least 7 files · gpt-6.2-astra · 4,340,992 input and 39,489 output tokens · $5.03 · session sess_c6af35f80e120632

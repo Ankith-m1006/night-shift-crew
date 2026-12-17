@@ -39,7 +39,7 @@ function executable(name) {
 function cli(command, args, cwd) {
   if (!isAbsolute(command)) throw Error('An absolute command path is required');
   try {
-    return execFileSync(command, args, { cwd, timeout: 30000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    return execFileSync(command, args, { cwd, timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
       env: { HOME: homedir(), PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' } });
   } catch { throw Error(`${args[0]} failed; service output withheld`); }
 }
@@ -70,7 +70,7 @@ export function containerName(dockerPath = executable('docker')) {
 // Restoring auth and storage recreates their row types. Discard idle API pool
 // connections with prepared statements bound to the old type OIDs, while quiet.
 export function afterRestore({ container }) {
-  cli(executable('docker'), ['exec', container, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', databaseRole, '-d', 'postgres', '-c',
+  cli(executable('docker'), ['exec', container, 'timeout', '-s', 'KILL', '30s', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', databaseRole, '-d', 'postgres', '-c',
     `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND state='idle' AND usename IN ('authenticator','supabase_auth_admin','supabase_storage_admin'); NOTIFY pgrst, 'reload schema';`], supabaseDir());
 }
 export async function migrate({ workspace, env }) {
@@ -89,6 +89,20 @@ export async function migrate({ workspace, env }) {
 const id = n => `97437524-98ac-4bf3-b842-${String(n).padStart(12, '0')}`;
 const phone = n => `+120255501${String(n).padStart(2, '0')}`;
 const email = name => `${name}@night-shift.test`;
+// Sender-specific aliases for these synthetic, single-notification-per-user
+// flows. Only the small ordinal is eligible for a fake-service receipt.
+export function fixtureRecipientProfiles(smtpHost) {
+  const entries = [0, 1, 2, 3]; // owner, then seeded clients
+  const profile = (field, addresses) => ({ field, aliases: Object.fromEntries(entries.flatMap(n => addresses(n).map(a => [a, n + 1]))) });
+  const mail = profile('to', n => [email(n ? `fixture-client-${n}` : 'fixture-owner')]);
+  return {
+    'api.telegram.org': profile('chat_id', n => [`900000000${n}`]),
+    'chatapi.viber.com': profile('receiver', n => [n ? `fixture-client-viber-${n}` : 'fixture-owner-viber']),
+    'graph.facebook.com': profile('to', n => { const p = phone(n ? 30 + n : 0); return [p, p.slice(1)]; }),
+    'api.resend.com': mail, [smtpHost]: mail,
+  };
+}
+
 // A restore disconnects the PostgREST pool. Its first write can return 503
 // while it reconnects; stable IDs make retrying the same upsert safe.
 export async function upsertFixture(db, table, rows, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
@@ -99,11 +113,21 @@ export async function upsertFixture(db, table, rows, wait = ms => new Promise(re
     await wait(250 * 2 ** attempt);
   }
 }
-export async function seed({ workspace, env, caseReminder = false }) {
+function fixtureClient({ workspace, env }) {
   requireLocal(env.NEXT_PUBLIC_SUPABASE_URL, ['http:'], '54321');
   const require = createRequire(join(resolve(workspace), 'package.json'));
   const { createClient } = require('@supabase/supabase-js');
-  const db = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
+  return createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: (url, init) => {
+      const deadline = AbortSignal.timeout(30_000);
+      return fetch(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline });
+    } },
+  });
+}
+
+export async function seed(options, db = fixtureClient(options)) {
+  const { env } = options;
   const owner_id = id(1), business_id = id(2), ownerEmail = email('fixture-owner');
   // A recycled API pool may report the disconnected session on its first read.
   let existing;
@@ -138,17 +162,22 @@ export async function seed({ workspace, env, caseReminder = false }) {
   const day = new Date(); day.setUTCHours(10, 0, 0, 0);
   await put('appointments', [1, 2, 3].map(n => {
     // Separate times of day too, so a later seed cannot overlap an old fixture slot.
-    // /api/cron/notify selects confirmed bookings 23–25 hours from now.
-    const due = caseReminder && n === 1;
-    const start = due ? Date.now() + 86400000 : +day + n * 86400000 + n * 3600000;
+    const start = +day + n * 86400000 + n * 3600000;
     // PostgREST bulk upserts use one column set; omitted statuses become NULL.
-    return { status: due ? 'confirmed' : 'pending', id: id(40 + n), business_id, client_id: id(30 + n), employee_id: id(11 + (n - 1) % 2), service_id: id(21 + (n - 1) % 2), starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1800000).toISOString(), price: 25 };
+    return { status: 'pending', id: id(40 + n), business_id, client_id: id(30 + n), employee_id: id(11 + (n - 1) % 2), service_id: id(21 + (n - 1) % 2), starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1800000).toISOString(), price: 25 };
   }));
-  if (caseReminder) {
-    // A previous fixture run may already have claimed this specific reminder.
-    const { error } = await db.from('notification_log').delete().eq('business_id', business_id)
-      .eq('ref_id', id(41)).in('type', ['confirm', 'reminder_24h']).eq('channel', 'email');
-    if (error) throw Error('Could not prepare fixture reminder');
-  }
   return { dummySecrets };
+}
+
+// Apply after restoring the neutral baseline for a phase. Pass the same caseStartedAt
+// (epoch ms) to each phase so snapshots compare equivalent fixture timestamps.
+export async function prepareCaseFixture(options, db = fixtureClient(options)) {
+  const { caseStartedAt } = options;
+  if (!Number.isSafeInteger(caseStartedAt)) throw Error('Expected a case start time in milliseconds');
+  const start = caseStartedAt + 86_400_000;
+  await upsertFixture(db, 'appointments', { id: id(41), business_id: id(2), client_id: id(31), employee_id: id(11),
+    service_id: id(21), status: 'confirmed', starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1_800_000).toISOString(), price: 25 });
+  const { error } = await db.from('notification_log').delete().eq('business_id', id(2))
+    .eq('ref_id', id(41)).in('type', ['confirm', 'reminder_24h']).eq('channel', 'email');
+  if (error) throw Error('Could not prepare fixture reminder');
 }

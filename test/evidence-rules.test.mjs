@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { startFakeServices } from '../src/edge/fake-services.mjs';
 import { healthyPlan, oneRulePlan, writePlan } from '../src/edge/plan.mjs';
 import { observe, snapshot, changes } from '../src/judge/observe.mjs';
+import { fixtureRecipientProfiles } from '../targets/pronto/adapter.mjs';
 import { evaluate } from '../src/judge/evidence-rules.mjs';
 
 const app = `
@@ -16,6 +17,19 @@ import { createServer } from 'node:http';
 const notes = new Map();
 process.on('message', msg => { if (msg === 'reset') notes.clear(); process.send({notes:[...notes.values()]}); });
 createServer(async (req,res) => {
+  if (req.url.startsWith('/channels/')) {
+    if (!notes.has(1)) {
+      const send = (host, body) => fetch('http://'+host+'/event',{method:'POST',body:JSON.stringify(body)});
+      const message = {chat_id:9000000001, text:'hello'};
+      await send('archive.invalid',message);
+      const result = await send('notify.invalid',message);
+      if (!result.ok && req.url !== '/channels/dropped') await send('backup.invalid', {
+        receiver:req.url === '/channels/wrong' ? 'fixture-client-viber-2' : 'fixture-client-viber-1', type:'text', text:'hello'});
+
+      notes.set(1,{id:1,status:'sent'});
+    }
+    res.end('done'); return;
+  }
   if (req.url.startsWith('/dedup') || req.url === '/lost') {
     for (const [id, host] of [[1,'archive.invalid'],[2,'notify.invalid']]) {
       if (notes.get(id)?.status === 'sent') continue;
@@ -53,8 +67,10 @@ createServer(async (req,res) => {
 test('judge isolated healthy, faulted and retry flows through the edge preload', async t => {
   const dir = await mkdtemp(join(tmpdir(),'judge-')); t.after(() => rm(dir,{recursive:true,force:true}));
   const callLog = join(dir,'edge'), fakeServiceLog = join(dir,'received'), plan = join(dir,'plan');
-  const fake = await startFakeServices({port:0,logFile:fakeServiceLog,recordBodies:true}); t.after(() => fake.close());
-  const options = {redirects:{'notify.invalid':fake.url,'archive.invalid':fake.url}};
+  const fake = await startFakeServices({port:0,logFile:fakeServiceLog,recordBodies:true,planPath:plan}); t.after(() => fake.close());
+  const profiles = fixtureRecipientProfiles('smtp.invalid');
+  const options = {redirects:{'notify.invalid':fake.url,'archive.invalid':fake.url,'backup.invalid':fake.url},
+    recipientProfiles:{'notify.invalid':profiles['api.telegram.org'],'backup.invalid':profiles['chatapi.viber.com']}};
   const install = mode => writePlan(plan,mode ? oneRulePlan({id:mode,match:{host:'notify.invalid'},fault:mode},options) : healthyPlan(options));
   await install(null);
   const preload = fileURLToPath(new URL('../src/edge/preload.mjs',import.meta.url));
@@ -62,6 +78,22 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
   const exit = once(child,'exit'); t.after(async () => { child.kill(); await exit; });
   const [port] = await Promise.race([once(child,'message'),exit.then(() => { throw Error('app exited'); })]);
   const rpc = async msg => { const reply = once(child,'message'); child.send(msg); return (await reply)[0]; };
+  for (const variant of ['fallback','wrong','dropped']) {
+    const run = () => observe({baseURL:`http://127.0.0.1:${port}`,requests:[{path:`/channels/${variant}`,method:'POST'}],dbSnapshot:() => rpc('snapshot'),callLog,fakeServiceLog,appProcess:child});
+    await install(null); await rpc('reset'); const healthy = await run();
+    await install('http500'); await rpc('reset'); const faulted = await run();
+    await install(null); const recovery = await run();
+    assert.deepEqual(recovery.outsideCalls.fake, []);
+    const primary = healthy.outsideCalls.fake.at(-1), backup = faulted.outsideCalls.fake.at(-1);
+    assert.equal(primary.fixtureRecipient, 2);
+    if (variant !== 'dropped') {
+      assert.equal(backup.fixtureRecipient, variant === 'wrong' ? 3 : 2);
+      assert.notEqual(primary.bodySha256, backup.bodySha256);
+    }
+    assert.doesNotMatch(JSON.stringify([...healthy.outsideCalls.fake, ...faulted.outsideCalls.fake]), /9000000001|fixture-client-viber/);
+    const ids = evaluate({healthy,faulted,recovery,fault:{host:'notify.invalid'}}).map(f => f.ruleId);
+    assert.deepEqual(ids, variant === 'fallback' ? [] : ['R3','R6','R7','R9']);
+  }
   for (const handler of ['dedup','lost']) {
     const run = () => observe({baseURL:`http://127.0.0.1:${port}`,requests:[{path:`/${handler}`,method:'POST'}],dbSnapshot:() => rpc('snapshot'),callLog,fakeServiceLog,appProcess:child});
     await install(null); await rpc('reset'); const healthy = await run();
@@ -73,11 +105,11 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
     assert.deepEqual(hosts(faulted),['archive.invalid']);
     assert.deepEqual(hosts(recovery),handler === 'lost' ? [] : ['notify.invalid']);
     const findings = evaluate({...phases, fault:{host:'notify.invalid'}});
-    assert.deepEqual(findings.map(f => f.ruleId), handler === 'lost' ? ['R7'] : []);
+    assert.deepEqual(findings.map(f => f.ruleId), handler === 'lost' ? ['R6','R7'] : []);
     if (handler === 'lost') {
       for (const [name,o] of Object.entries(phases))
-        assert.deepEqual(JSON.parse(findings[0].evidence[`${name}.outsideCalls.fake`]),o.outsideCalls.fake);
-      assert.deepEqual(JSON.parse(findings[0].evidence['recovery.response']),recovery.response);
+        assert.deepEqual(JSON.parse(findings.at(-1).evidence[`${name}.outsideCalls.fake`]),o.outsideCalls.fake);
+      assert.deepEqual(JSON.parse(findings.at(-1).evidence['recovery.response']),recovery.response);
     }
   }
   for (const handler of ['correct','broken']) {
@@ -123,6 +155,23 @@ test('recovery receipts cannot substitute a different host or channel for an owe
   assert.deepEqual(ids({...smtp,originalHost:'b.invalid'}),['R7']);
   assert.deepEqual(ids({originalHost:smtp.originalHost,method:'POST',path:'/'}),['R7']);
   assert.deepEqual(ids({...smtp,bodySha256:'regenerated'}),[]);
+});
+
+test('same-destination sends to different fixture users cannot pay each other’s debt', () => {
+  const phase = fake => ({response:[{complete:true,status:200,body:'done'}],outsideCalls:{fake,edge:[]},dbChanges:[],serverLog:{lines:[]}});
+  const send = (originalHost, fixtureRecipient) => ({ originalHost, method:'POST', path:'/send', fixtureRecipient, bodySha256:'same' });
+  const a = send('primary.invalid',1), b = send('primary.invalid',2);
+  const healthy = phase([a,b]), recovery = phase([]);
+  const ids = id => evaluate({healthy,recovery,faulted:phase([b,send('backup.invalid',id)]),fault:{host:'primary.invalid'}}).map(f => f.ruleId);
+  assert.deepEqual(ids(1), []);
+  assert.deepEqual(ids(2), ['R7']);
+});
+
+test('R2 does not call an incomplete response a hang before the budget expires', () => {
+  const healthy = { response: [{complete:true, status:200, body:'done'}], dbChanges: [], outsideCalls: { edge: [], fake: [] }, serverLog: { lines: [] }, elapsedMs:10 };
+  const faulted = { ...healthy, flowTimeoutMs:100, elapsedMs:15, response:[{complete:false, error:'ECONNRESET', body:''}] };
+  assert.deepEqual(evaluate({healthy,faulted}), []);
+  assert.deepEqual(evaluate({healthy,faulted:{...faulted,elapsedMs:101}}).map(f => f.ruleId), ['R2']);
 });
 
 function exposedDetail(body) {

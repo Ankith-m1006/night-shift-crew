@@ -25,6 +25,8 @@ try {
   for (const [command, code] of [
     ['EHLO client', '250'], ['MAIL FROM:<sender@private.invalid>', '250'],
     ['RCPT TO:<first@private.invalid>', '250'], ['RCPT TO:<second@private.invalid>', '250'],
+    ['DATA', '354'], ['Private ☕\r\n..dot\r\n.', '250'],
+    ['MAIL FROM:<sender@private.invalid>', '250'], ['RCPT TO:<first@private.invalid>', '250'],
     ['DATA', '354'], ['Private ☕\r\n..dot\r\n.', '250'], ['QUIT', '221'],
   ]) {
     socket.write(command + '\r\n');
@@ -38,23 +40,25 @@ export function registerSmtpTest() {
     const dir = await mkdtemp(join(tmpdir(), 'night-smtp-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const logFile = join(dir, 'received.jsonl');
-    const fake = await startFakeSmtp({ port: 0, logFile, originalHost: 'smtp.invalid' });
-    t.after(() => fake.close());
     const plan = join(dir, 'plan.json');
+    const fake = await startFakeSmtp({ port: 0, logFile, originalHost: 'smtp.invalid', planPath: plan });
+    t.after(() => fake.close());
     const edgeLog = join(dir, 'edge.jsonl');
-    writePlan(plan, healthyPlan({ redirects: { 'smtp.invalid:2525': `127.0.0.1:${fake.port}` } }));
+    writePlan(plan, healthyPlan({ recipientProfiles: {'smtp.invalid':{aliases:{'first@private.invalid':1, 'second@private.invalid':2}}}, redirects: { 'smtp.invalid:2525': `127.0.0.1:${fake.port}` } }));
     await promisify(execFile)(process.execPath, ['--import', preload, '--input-type=module', '--eval', client], {
       env: { ...process.env, NIGHT_SHIFT_FAULT_PLAN: plan, NIGHT_SHIFT_CALL_LOG: edgeLog },
       timeout: 4000,
     });
     const body = 'Private ☕\r\n.dot\r\n';
-    const row = JSON.parse(await readFile(logFile, 'utf8'));
+    const [row, single] = (await readFile(logFile, 'utf8')).trim().split('\n').map(s => JSON.parse(s));
     assert.ok(Number.isFinite(Date.parse(row.timestamp)));
     assert.deepEqual(row, {
       timestamp: row.timestamp, channel: 'smtp', originalHost: 'smtp.invalid', recipientCount: 2, bodySize: Buffer.byteLength(body),
       bodySha256: createHash('sha256').update(body).digest('hex'),
     });
-    assert.deepEqual(fake.calls(), [row]);
+    assert.deepEqual(single, {...row,timestamp:single.timestamp,recipientCount:1,fixtureRecipient:1});
+    assert.deepEqual(fake.calls(), [row,single]);
+    fake.assertHealthy();
     assert.doesNotMatch(await readFile(edgeLog, 'utf8'), /private\.invalid|Private ☕/);
   });
 }

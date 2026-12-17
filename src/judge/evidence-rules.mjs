@@ -63,7 +63,41 @@ function netWrites(faulted, recovery) {
 // retries can regenerate message IDs, timestamps and signatures.
 const smtp = c => c.channel === 'smtp' || c.recipientCount != null;
 const sends = o => o.outsideCalls.fake.filter(c => smtp(c) || write(c));
-const destination = c => JSON.stringify([smtp(c) ? 'smtp' : 'http', c.originalHost ?? c.host, c.method, c.path]);
+const destination = c => JSON.stringify([smtp(c) ? 'smtp' : 'http', c.originalHost ?? c.host, c.method, c.path, c.fixtureRecipient]);
+
+// Reserve ordinary healthy destinations first. A fallback needs a *surplus*
+// receipt for the same fixture entity (when exactly one message was owed to
+// them) or an identical payload: another baseline delivery cannot pay two
+// debts. Prefer exact identities even for
+// direct sends, then allow regenerated timestamps/IDs at the same destination.
+function owedDeliveries(expected, receipts, failedHosts) {
+  let owed = expected.slice(), available = receipts.slice();
+  const payload = c => c.bodySize !== 0 && c.bodySha256;
+  const take = by => {
+    const pool = groups(available, by), used = new Set();
+    owed = owed.filter(c => {
+      const match = pool.get(by(c))?.pop();
+      if (!match) return true;
+      used.add(match); return false;
+    });
+    available = available.filter(c => !used.has(c));
+  };
+  take(c => JSON.stringify([destination(c), payload(c)]));
+  take(destination);
+  const recipients = groups(expected, c => c.fixtureRecipient);
+  const fallbackKey = c => {
+    const id = c.fixtureRecipient;
+    if (id && recipients.get(id)?.length === 1) return `recipient:${id}`;
+    // SMTP hashes exclude the envelope. Without an identified recipient they
+    // cannot prove that another channel delivered to the intended user.
+    if (payload(c) && (!smtp(c) || id)) return JSON.stringify([id, payload(c)]);
+  };
+  const fallback = groups(available, fallbackKey);
+  return owed.filter(c => {
+    const k = fallbackKey(c);
+    return !k || !failedHosts.has(c.originalHost ?? c.host) || !fallback.get(k)?.pop();
+  });
+}
 
 // Healthy and faulted runs start from comparable state. Only recovery reuses
 // the faulted database. Notes are diagnostics on the array, not findings.
@@ -76,18 +110,23 @@ export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
   const claimed = baseline && f.response.length === h.response.length && successfulFlow(f);
   const crash = f.serverLog.lines.find(x => /\b(uncaught(?:exception| exception)|unhandled(?:promiserejection|rejection| rejection| promise rejection))\b/i.test(x.line));
   if (f.serverLog.alive === false || crash) add('R1','high','The process died or logged an unhandled failure.', crash ? { 'faulted.serverLog.lines': crash } : { 'faulted.serverLog.alive': false });
-  if (h.response.length && h.response.every(r => r.complete) && h.elapsedMs < f.flowTimeoutMs / 2 && (f.elapsedMs > f.flowTimeoutMs || !fr?.complete))
-    add('R2','high','The flow exceeded its deadline or never returned a complete response.', { 'healthy.elapsedMs': h.elapsedMs, 'faulted.elapsedMs': f.elapsedMs, 'faulted.flowTimeoutMs': f.flowTimeoutMs, 'faulted.response': f.response });
+  if (h.response.length && h.response.every(r => r.complete) && h.elapsedMs < f.flowTimeoutMs / 2 && f.elapsedMs > f.flowTimeoutMs)
+    add('R2','high','The flow exceeded its deadline.', { 'healthy.elapsedMs': h.elapsedMs, 'faulted.elapsedMs': f.elapsedMs, 'faulted.flowTimeoutMs': f.flowTimeoutMs, 'faulted.response': f.response });
 
-  // Without an application contract, infer purpose only for a single distinct
-  // mutating destination, reached once and corroborated by the receiving end.
-  const hw = h.outsideCalls.edge.filter(write);
-  const hc = hw.length === 1 && hw[0];
   const target = fault.host ?? fault.match?.host;
-  const needed = hc && ok(hc.status) && (!target || hc.host === target) && h.outsideCalls.fake.some(c => key(c) === key(hc));
-  const fc = needed ? f.outsideCalls.edge.filter(c => key(c) === key(hc)) : [];
-  const missed = needed && !f.outsideCalls.fake.some(c => key(c) === key(hc)) && (fc.length ? fc.every(failed) : claimed && target === hc.host);
-  const proof = () => ({ 'healthy.outsideCalls.edge': hc, 'healthy.outsideCalls.fake': h.outsideCalls.fake, 'faulted.outsideCalls.edge': f.outsideCalls.edge, 'faulted.outsideCalls.fake': f.outsideCalls.fake, 'faulted.response': fr });
+  const failedCalls = f.outsideCalls.edge.filter(failed);
+  const failedHosts = new Set(failedCalls.map(c => c.host));
+  if (target) failedHosts.add(target);
+  const healthyCalls = groups(h.outsideCalls.edge.filter(c => (ok(c.status) && write(c)) ||
+    (['tcp:', 'tls:'].includes(c.protocol) && !c.errorCode && c.phase === 'finished')), key);
+  const unfulfilled = owedDeliveries(sends(h), sends(f), failedHosts).filter(c => {
+    const host = c.originalHost ?? c.host;
+    if ((target && host !== target) || !healthyCalls.has(key(c))) return false;
+    const attempts = f.outsideCalls.edge.filter(e => key(e) === key(c));
+    return attempts.some(failed) || (claimed && target === host && attempts.length < healthyCalls.get(key(c)).length);
+  });
+  const missed = unfulfilled.length > 0;
+  const proof = () => ({ 'healthy.outsideCalls.edge': h.outsideCalls.edge, 'healthy.outsideCalls.fake': h.outsideCalls.fake, 'faulted.outsideCalls.edge': f.outsideCalls.edge, 'faulted.outsideCalls.fake': f.outsideCalls.fake, 'faulted.response': fr });
   if (claimed && missed) add('R3','high','The flow claimed success without delivering its baseline outside write.', proof());
   else if (claimed && f.outsideCalls.edge.some(failed)) notes.push('Outside failure could not be tied to an undelivered required write.');
 
@@ -117,7 +156,7 @@ export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
     const notPending = d => !d.states.some(s => /^(pending|failed)$/i.test(s));
     const missingRows = outstanding(writes(h), dbDone, unit).length > 0 ||
       outstanding(writes(h).filter(notPending), dbDone.filter(notPending), unit).length > 0;
-    const owedSends = outstanding(sends(h), [...sends(f), ...sends(recovery)], destination);
+    const owedSends = owedDeliveries(sends(h), [...sends(f), ...sends(recovery)], failedHosts);
     const responseProof = { 'recovery.response': recovery.response };
     const rowProof = { ...dbProof, 'recovery.dbChanges': recovery.dbChanges };
     if (missingRows && recovery.response.length === h.response.length && successfulFlow(recovery) && ok(recovery.response.at(-1).status))
@@ -141,7 +180,7 @@ export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
   if (claimed && missed && equal(view(h),view(f)) && equal(dbView(h),dbView(f)) && f.serverLog.captured && !f.serverLog.lines.some(x => /error|fail|reject|refus|timeout|timed out|invalid|reset|exception|warn|\b[45]\d\d\b/i.test(x.line)))
     add('R9','low','An undelivered write left no visible response, database, or log indication.', { ...proof(), ...dbProof, 'healthy.response': h.response, 'faulted.serverLog': f.serverLog });
   if (!baseline) notes.push('Healthy flow did not establish an unambiguous successful outcome.');
-  if ((!fr?.complete || f.elapsedMs > f.flowTimeoutMs) && h.elapsedMs >= f.flowTimeoutMs / 2) notes.push('Healthy timing was too close to the deadline to attribute a hang.');
+  if (f.elapsedMs > f.flowTimeoutMs && h.elapsedMs >= f.flowTimeoutMs / 2) notes.push('Healthy timing was too close to the deadline to attribute a hang.');
   if (f.response.some(r => r.truncated)) notes.push('Truncated response cannot establish an unqualified success.');
   if (missed && !f.serverLog.captured) notes.push('Incomplete server log cannot establish silence.');
   return findings;

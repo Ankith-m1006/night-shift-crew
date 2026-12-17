@@ -1,11 +1,12 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { prontoNeutralReplies } from '../../targets/pronto/neutral-replies.mjs';
 import * as pronto from '../../targets/pronto/adapter.mjs';
 import { startFakeServices, startFakeSmtp } from '../edge/fake-services.mjs';
-import { oneRulePlan, writePlan } from '../edge/plan.mjs';
+import { oneRulePlan, slowDelayMs, writePlan } from '../edge/plan.mjs';
 import { dumpDatabase, readTables, restoreDatabase } from '../harness/db.mjs';
 import { buildEnv, SMTP_HOST } from '../harness/env.mjs';
-import { buildPlan, startServer } from '../harness/server.mjs';
+import { buildPlan, cleanupStaleServers, startServer } from '../harness/server.mjs';
 import { observe } from '../judge/observe.mjs';
 import { CREW_ROOT } from '../run.mjs';
 import { applyPatch, ensureDeps, ensureSource, makeWorkspace } from '../target.mjs';
@@ -18,7 +19,7 @@ const socketFaults = ['timeout', 'slow', 'reset', 'refused'];
 const httpFaults = [...socketFaults, 'http500', 'rate_limit', 'bad_json', 'empty_body'];
 const stageError = stage => Object.assign(Error(`Pronto harness: ${stage}`), { stage });
 
-export async function openHarness({ runDir, config, cases, source, deps, patchFile }) {
+export async function openHarness({ runDir, config, cases, source, deps, patchFile, signal }) {
   let stage = 'configuration', server, closing;
   const cleanups = [], secrets = [];
   const redact = text => [...new Set(secrets)].filter(Boolean).sort((a,b) => b.length-a.length)
@@ -44,6 +45,9 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
       if (!allowed.has(dependency)) allowed.set(dependency, new Set());
       allowed.get(dependency).add(fault);
     }
+    stage = 'stale server cleanup';
+    await cleanupStaleServers(runDir);
+    signal?.throwIfAborted();
     stage = 'target cache';
     source ??= ensureSource(target);
     deps ??= ensureDeps(target, source);
@@ -74,6 +78,7 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
     await pronto.migrate({ workspace, env });
     // Keep a second archive of the migrated, pre-fixture DB for teardown. Do
     // not leave the due appointment or discard a previous fixture's dedup rows.
+    signal?.throwIfAborted();
     stage = 'pre-seed dump';
     const original = { ...db, dumpPath: join(archiveDir, 'pre-seed.dump') };
     await dumpDatabase(original);
@@ -84,25 +89,31 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
     }
     cleanups.push(() => restoreFrom(original));
     stage = 'seed';
-    const seeded = await pronto.seed({ workspace, env, caseReminder: true });
+    const seeded = await pronto.seed({ workspace, env });
     dummySecrets.push(...seeded.dummySecrets);
     secrets.push(...seeded.dummySecrets);
+    signal?.throwIfAborted();
     stage = 'baseline dump';
     await dumpDatabase(db);
-    const restore = () => restoreFrom(db);
+    async function restore(caseStartedAt) {
+      await restoreFrom(db);
+      signal?.throwIfAborted();
+      await pronto.prepareCaseFixture({ workspace, env, caseStartedAt });
+    }
     stage = 'fake services';
-    const fakeServiceLog = join(root, 'fake.jsonl');
-    const http = await startFakeServices({ logFile: fakeServiceLog, recordBodies: true });
+    const planPath = join(root, 'plan.json'), fakeServiceLog = join(root, 'fake.jsonl');
+    const http = await startFakeServices({ planPath, logFile: fakeServiceLog, recordBodies: true });
     cleanups.push(http.close);
-    const smtp = await startFakeSmtp({ logFile: fakeServiceLog, originalHost: smtpHost });
+    const smtp = await startFakeSmtp({ planPath, logFile: fakeServiceLog, originalHost: smtpHost });
     cleanups.push(smtp.close);
-    const planPath = join(root, 'plan.json'), callLog = join(workspace, '.night-shift-calls.jsonl');
-    const healthy = buildPlan({ staticMap, httpUrl: http.url, fakeSmtpPort: smtp.port, smtpHost, smtpPort });
+    const callLog = join(workspace, '.night-shift-calls.jsonl');
+    const healthy = buildPlan({ staticMap, neutralReplies: prontoNeutralReplies,
+      recipientProfiles: pronto.fixtureRecipientProfiles(smtpHost), httpUrl: http.url, fakeSmtpPort: smtp.port, smtpHost, smtpPort });
     function setPlan(c) {
       if (c != null && !allowed.get(c.dependency)?.has(c.fault)) throw stageError('undeclared plan');
       const match = c && { host: c.dependency, ...(c.dependency === smtpHost && { port: smtpPort }) };
       writePlan(planPath, c == null ? healthy : oneRulePlan({ id: c.id, match, fault: c.fault,
-        ...(c.fault === 'slow' && { delayMs: config.limits.flowTimeoutMs }) }, healthy));
+        ...(c.fault === 'slow' && { delayMs: slowDelayMs(config.limits.flowTimeoutMs, config.limits.slowFraction) }) }, healthy));
     }
     setPlan(null);
     await writeFile(callLog, '', { mode: 0o600 });
@@ -111,12 +122,14 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
       const requests = requestsForFlow(flow, serviceEnv);
       if (requests.some(spec => new URL(spec.path, pronto.baseUrl).origin !== pronto.baseUrl)) throw stageError('request destination');
       if (!server) {
-        try { server = await startServer({ workspace, command: [command, ...args], env, healthUrl: pronto.healthUrl, planPath, callLog }); }
-        catch { throw stageError('server startup'); }
+        try { server = await startServer({ runDir, signal, workspace, command: [command, ...args], env, healthUrl: pronto.healthUrl, planPath, callLog }); }
+        catch (error) { throw Error(`Server startup: ${error.message}`); }
       }
       const mark = server.mark();
       const obs = await observe({ baseURL: pronto.baseUrl, requests, dbSnapshot: () => readTables(db),
-        callLog, fakeServiceLog, flowTimeoutMs: config.limits.flowTimeoutMs });
+        callLog, fakeServiceLog, signal, flowTimeoutMs: config.limits.flowTimeoutMs });
+      http.assertHealthy();
+      smtp.assertHealthy();
       obs.serverLog = { alive: server.alive(), captured: true, lines: server.logLines(mark) };
       return obs;
     }

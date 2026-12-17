@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { observe } from '../src/judge/observe.mjs';
 import { startFakeServices } from '../src/edge/fake-services.mjs';
-import { healthyPlan, oneRulePlan, writePlan } from '../src/edge/plan.mjs';
+import { healthyPlan, oneRulePlan, slowDelayMs, writePlan } from '../src/edge/plan.mjs';
 
 import { registerSmtpTest } from './fixtures/smtp-check.mjs';
 
@@ -59,6 +59,7 @@ process.on('message', async ({ client, url, method, body, abortMs }) => {
       const res = await fetch(url, { ...options, body });
       result = { status: res.status, headers: Object.fromEntries(res.headers), text: await res.text() };
     } else {
+      if (client === 'timeout-option') options.timeout = 50;
       const https = url.startsWith('https:');
       const call = client === 'get' ? (https ? httpsGet : httpGet) : (https ? httpsRequest : httpRequest);
       result = await new Promise((resolve, reject) => {
@@ -68,6 +69,9 @@ process.on('message', async ({ client, url, method, body, abortMs }) => {
             for await (const chunk of res) text += chunk;
             resolve({ status: res.statusCode, headers: res.headers, text });
           } catch (e) { reject(e); }
+        });
+        if (client === 'timeout-option') req.once('timeout', () => {
+          resolve({ advisory: !req.destroyed }); req.destroy();
         });
         req.on('error', reject);
         if (client !== 'get') req.end(body);
@@ -112,6 +116,19 @@ const finished = rows => rows.filter(row => row.phase === 'finished');
 function assertPrivate(data) {
   assert.doesNotMatch(JSON.stringify(data), /PRIVATE_HEADER|PRIVATE_BODY|PRIVATE_QUERY/);
 }
+
+test('slow delay defaults to half the budget and accepts a configured fraction', () => {
+  assert.equal(slowDelayMs(1000), 500);
+  assert.equal(slowDelayMs(1000, 0.2), 200);
+  assert.throws(() => slowDelayMs(1000, 2), /slowFraction/);
+});
+
+run('request timeout option emits timeout without destroying the request', async t => {
+  const { call } = await fixture(t, ruleFor('timeout'));
+  const result = await call('timeout-option', { abortMs: 800 });
+  assert.equal(result.advisory, true);
+  assert.ok(result.ms >= 45);
+});
 
 run('healthy redirects reach the fake and both logs omit secrets', async t => {
   const { fake, call, log, serviceLog } = await fixture(t, null, { recordBodies: true });

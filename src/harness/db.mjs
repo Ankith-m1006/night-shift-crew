@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, open, rename, rm } from 'node:fs/promises';
+import { access, open, realpath, rename, rm } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute, relative } from 'node:path';
+import { CREW_ROOT } from '../run.mjs';
 import { createInterface } from 'node:readline';
 import { snapshot } from '../judge/observe.mjs';
 
@@ -17,13 +18,16 @@ async function executable(path) {
   throw Error('No executable Docker CLI found; supply an absolute dockerPath');
 }
 
-async function exec({ container, dockerPath, database = 'postgres', user = 'postgres' },
+async function exec({ container, dockerPath, database = 'postgres', user = 'postgres', timeoutMs = 120_000 },
   program, flags, stdio, interactive = false) {
   if (typeof container !== 'string' || !/^[\w][\w.-]*$/.test(container)) throw Error('Invalid database container');
   // In particular, never let libpq interpret a supplied database as a connection URI.
   for (const name of [database, user]) if (typeof name !== 'string' || !/^[\w][\w.-]*$/.test(name)) throw Error('Invalid database or role name');
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) throw Error('Invalid database command timeout');
+  // Killing the Docker client alone can leave a restore running inside the container.
   const child = spawn(await executable(dockerPath), ['exec', ...(interactive ? ['-i'] : []), container,
-    program, '--username', user, '--dbname', database, ...flags], { stdio });
+    'timeout', '-s', 'KILL', `${timeoutMs / 1000}s`, program, '--username', user, '--dbname', database, ...flags],
+    { stdio, timeout: timeoutMs, killSignal: 'SIGKILL' });
   const done = new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', (code, signal) => code === 0 ? resolve() : reject(Error(`${program} failed (${signal ?? code}); database output withheld`)));
@@ -35,7 +39,9 @@ async function exec({ container, dockerPath, database = 'postgres', user = 'post
 // Publish only a completed custom-format archive. A failed dump leaves the old one intact.
 export async function dumpDatabase(options) {
   const { dumpPath } = options;
-  if (!dumpPath) throw Error('dumpPath required');
+  if (!dumpPath || !dumpPath.endsWith('.dump')) throw Error('Expected a .dump archive');
+  const folder = relative(await realpath(CREW_ROOT), await realpath(dirname(dumpPath)));
+  if (!/^(?:\.cache|runs\/[^/]+\/private)(?:\/|$)/.test(folder)) throw Error('Database archive must be in cache or a private run directory');
   const temp = `${dumpPath}.${randomUUID()}.tmp`;
   const file = await open(temp, 'wx', 0o600);
   try {

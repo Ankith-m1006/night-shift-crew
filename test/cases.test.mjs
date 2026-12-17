@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCases } from '../src/bad-night/cases.mjs';
+import { EventEmitter } from 'node:events';
+import { caseOptions, supervised, runCases } from '../src/bad-night/cases.mjs';
 
 const c = { id: 'notify', flowSpec: { steps: [{}] }, fault: 'http500', dependency: 'notify.invalid', expect: { maxStatus: 503 } };
 function suite(t, { replies, cases = [c], stop, openHarness } = {}) {
@@ -15,19 +16,21 @@ function suite(t, { replies, cases = [c], stop, openHarness } = {}) {
   const harness = { restore() { calls.push('restore'); }, setPlan(p) { plan = p; calls.push(p?.fault ?? 'healthy'); }, close() { calls.push('close'); },
     redact: v => v.replaceAll('test-sensitive', '[removed]'), run() {
       calls.push('run');
-      const [status, body = 'ok', applied = true] = replies[index++];
-      return { response: [{ status, body, headers: {}, complete: true }], dbChanges: [], serverLog: { alive: true, lines: [] }, elapsedMs: 10, flowTimeoutMs: 1000,
+      const reply = replies[index++];
+      if (reply instanceof Error) throw reply;
+      const [status, body = 'ok', applied = true] = reply;
+      return { response: [{ status, body, headers: {}, complete: true }], dbChanges: [{ table: 'jobs', kind: 'changed', id: 'test-sensitive', states: [], contentHash: 'same' }], serverLog: { alive: true, lines: [{ stream: 'stdout', line: 'test-sensitive' }] }, elapsedMs: 10, flowTimeoutMs: 1000,
         appliedFaults: plan && applied ? [[c.dependency, plan.fault]] : [],
         outsideCalls: { edge: [{ host: c.dependency, method: 'GET', path: '/test-sensitive', fault: plan?.fault, faultApplied: !!plan && applied }],
           fake: plan ? [] : [{ originalHost: c.dependency, method: 'GET', path: '/test-sensitive', bodySha256: 'hash' }] } };
     } };
-  return { execute: () => runCases({ cases, run, openHarness: openHarness ?? (() => harness) }), calls, log, read: () => JSON.parse(readFileSync(join(dir, 'cases', 'notify.json'))) };
+  return { run, harness, execute: opts => runCases({ cases, run, openHarness: openHarness ?? (() => harness), ...opts }), calls, log, read: () => JSON.parse(readFileSync(join(dir, 'cases', 'notify.json'))) };
 }
 test('setup report uses only the sanitized diagnostic', async t => {
   const safeMessage = 'Fixture upsert failed for appointments: [redacted]';
   const s = suite(t, { openHarness() { throw Object.assign(Error('test-sensitive'), { stage: 'seed', safeMessage }); } });
   await s.execute();
-  assert.deepEqual(s.read().attempts, [{ evidence: {}, phase: 'setup', stage: 'seed', result: 'could not run healthy', message: safeMessage }]);
+  assert.deepEqual(s.read().attempts, [{ evidence: {}, phase: 'setup', stage: 'seed', result: 'could not run', message: safeMessage }]);
 });
 const good = [[200], [502, 'failed'], [200]];
 test('each repeat restores baseline and fault state but preserves faulted DB for recovery', async t => {
@@ -45,7 +48,7 @@ test('each repeat restores baseline and fault state but preserves faulted DB for
       assert.equal(edge[0].path, '/[removed]');
     }
   }
-  assert.deepEqual(s.log, [['case.result', { id: c.id, result: row.result }]]);
+  assert.deepEqual(s.log, [['case.result', { id: c.id, result: row.result, pass: 1 }]]);
   const round = ['healthy','restore','run','restore','http500','run','healthy','run'];
   assert.deepEqual(s.calls, [...round, ...round, 'close']);
 });
@@ -70,4 +73,60 @@ test('guard stop between cases releases harness without running or logging the n
   await assert.rejects(s.execute(), /stop/);
   assert.equal(s.calls.at(-1), 'close');
   assert.equal(s.log.length, 1);
+});
+
+test('phase errors retain a redacted diagnostic, even on confirmation', async t => {
+  for (const [phase, first] of [['healthy', []], ['faulted', [[200]]], ['recovery', good.slice(0, 2)]]) {
+    const [row] = await suite(t, { replies: [...good, ...first, Error('DB: test-sensitive')] }).execute();
+    assert.equal(row.result, 'could not run');
+    assert.equal(row.attempts[1].phase, phase);
+    assert.equal(row.attempts[1].message, 'DB: [removed]');
+    assert.ok(!JSON.stringify(row).includes('test-sensitive'));
+  }
+});
+
+test('R8 uses the actual upstream error body and report keeps phase evidence', async t => {
+  const trial = [[200], [502, '{"error":"unavailable"}'], [200]];
+  const [row] = await suite(t, { replies: [...trial, ...trial] }).execute();
+  assert.deepEqual(row.attempts[0].findings.map(f => f.ruleId), ['R8']);
+  const evidence = row.attempts[0].evidence.faulted;
+  assert.deepEqual(evidence.serverLog.lines, [{ stream: 'stdout', line: '[removed]' }]);
+  assert.deepEqual(evidence.dbChanges, [{ table: 'jobs', kind: 'changed', id: '[removed]', states: [], contentHash: 'same' }]);
+});
+
+test('resume completes partial pass before reconfirming in file order', async t => {
+  const s = suite(t, { cases: [c, { ...c, id: 'second' }], replies: Array(10).fill(good).flat() });
+  await s.execute({ cases: [c] });
+  const seen = [];
+  s.run.secondsLeft = () => seen.length < 3 ? 60 : 0;
+  await s.execute({ unattended: true, report: r => seen.push([r.pass, r.id]) });
+  assert.deepEqual(seen, [[1, 'second'], [2, c.id], [2, 'second']]);
+  assert.equal(JSON.parse(readFileSync(s.run.path('cases', 'pass-1', `${c.id}.json`))).pass, 1);
+});
+
+test('cases accepts a safe run id and existing limit flags', () => {
+  const args = ['my-run', '--dir=cases/pronto', '--only=demo', '--max-minutes=0.5'];
+  assert.deepEqual(caseOptions(args, {}), { dir: 'cases/pronto', only: 'demo', id: 'my-run', limits: { maxMinutes: 0.5 } });
+  for (const invalid of ['../run', '--run-id=../run', '--max-minutes=NaN']) assert.throws(() => caseOptions(['--dir=cases/pronto', invalid], {}));
+});
+
+test('signals stop after cleanup, log interruption and release the sleep assertion', async t => {
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const s = suite(t), events = new EventEmitter();
+    function launch(file, args) {
+      assert.equal(file, '/usr/bin/caffeinate');
+      assert.deepEqual(args, ['-i', '-w', String(process.pid)]);
+      const awake = new EventEmitter();
+      awake.kill = () => s.calls.push('released');
+      queueMicrotask(() => awake.emit('spawn'));
+      return awake;
+    }
+    s.harness.run = () => { events.emit(sig); throw Error('aborted'); };
+    await supervised(s.run, signal => s.execute({ signal }), { events, platform: 'darwin', launch });
+    assert.deepEqual(s.calls.slice(-2), ['close', 'released']);
+    assert.deepEqual(s.log.map(([event]) => event), ['run.caffeinate', 'run.interrupted']);
+    assert.deepEqual(s.log.at(-1)[1], { signal: sig });
+    assert.ok(events.exitCode > 128);
+    assert.equal(events.listenerCount(sig), 0);
+  }
 });

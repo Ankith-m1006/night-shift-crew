@@ -21,7 +21,7 @@ export function syntheticReply(fault) {
 
 // A memory-only socket lets Node supply the real ClientRequest, IncomingMessage,
 // header handling, buffering and AbortSignal semantics even for injected faults.
-function fakeAgent(fault) {
+function fakeAgent(fault, timeout) {
   const agent = new http.Agent();
   agent.addRequest = req => {
     if (req.destroyed) { req.onSocket(null); return; }
@@ -41,6 +41,9 @@ function fakeAgent(fault) {
     };
     socket.setNoDelay = socket.setKeepAlive = () => socket;
     req.once('close', () => socket.destroy());
+    // addRequest bypasses the native Agent's socket timeout setup. Use the
+    // ClientRequest API so the event is advisory: only the app may abort it.
+    if (fault === 'timeout' && timeout) req.setTimeout(timeout);
     req.onSocket(socket);
     if (fault === 'timeout') return;
     const reply = syntheticReply(fault);
@@ -158,7 +161,7 @@ export function installHttp(begin) {
       safe.port = fake ? 80 : target.port || (transport === https ? 443 : 80);
       safe[httpPeer] = `${safe.hostname}:${safe.port}`;
       safe.path = fake ? url.pathname + url.search : target.pathname + target.search;
-      safe.agent = fake ? fakeAgent(fault) : fault === 'slow' && delayMs > 0
+      safe.agent = fake ? fakeAgent(fault, safe.timeout) : fault === 'slow' && delayMs > 0
         ? delayedAgent(transport, delayMs) : new transport.Agent();
       try { return observe(originals.get(transport)(safe, callback), finish); }
       catch (err) { finish({ status: null, errorCode: err.code || err.name, bodySize: 0 }); throw err; }

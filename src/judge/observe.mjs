@@ -40,9 +40,10 @@ async function lines(source) {
   try { return (await readFile(source, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line)); }
   catch (e) { if (e.code === 'ENOENT') return []; throw e; }
 }
-async function request(baseURL, { path, ...options }, budget) {
+async function request(baseURL, { path, ...options }, budget, stop) {
   const start = performance.now();
-  const signal = AbortSignal.timeout(Math.max(1, Math.ceil(budget)));
+  const deadline = AbortSignal.timeout(Math.max(1, Math.ceil(budget)));
+  const signal = stop ? AbortSignal.any([stop, deadline]) : deadline;
   const response = { status: null, headers: {}, body: '', complete: false, truncated: false };
   try {
     const res = await fetch(new URL(path, baseURL), { ...options, redirect: 'manual', signal });
@@ -62,7 +63,7 @@ async function request(baseURL, { path, ...options }, budget) {
 }
 
 // Supply a piped ChildProcess to capture both log streams and liveness.
-export async function observe({ baseURL, requests, dbSnapshot, callLog, fakeServiceLog, appProcess, flowTimeoutMs = 5000 }) {
+export async function observe({ baseURL, requests, dbSnapshot, callLog, fakeServiceLog, appProcess, signal, flowTimeoutMs = 5000 }) {
   const dbBefore = snapshot(await dbSnapshot());
   const [edgeStart, fakeStart] = await Promise.all([lines(callLog), lines(fakeServiceLog)]);
   const serverLog = { lines: [], captured: Boolean(appProcess?.stdout && appProcess?.stderr) };
@@ -80,7 +81,9 @@ export async function observe({ baseURL, requests, dbSnapshot, callLog, fakeServ
     for (const spec of requests) {
       const remaining = flowTimeoutMs - (performance.now() - start);
       if (remaining <= 0) break;
-      const step = await request(baseURL, spec, remaining); response.push(step);
+      signal?.throwIfAborted();
+      const step = await request(baseURL, spec, remaining, signal); response.push(step);
+      signal?.throwIfAborted();
       if (!step.complete) break;
     }
   } finally { for (const stop of cleanup) stop(); }
