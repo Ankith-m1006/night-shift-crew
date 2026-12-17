@@ -1,0 +1,277 @@
+diff --git a/app/api/email/confirm/route.ts b/app/api/email/confirm/route.ts
+index 7805336..e7c5196 100644
+--- a/app/api/email/confirm/route.ts
++++ b/app/api/email/confirm/route.ts
+@@ -103,9 +103,35 @@ export async function POST(req: NextRequest) {
+     const date = formatEmailDate(appt.starts_at, tz)
+     const time = formatEmailTime(appt.starts_at, tz)
+ 
++    const confirmation = { business_id: appt.business_id, ref_id: appt.id, type: 'confirm' }
++    const { data: receipts, error: readError } = await supabase.from('notification_log')
++      .select('channel')
++      .eq('business_id', confirmation.business_id)
++      .eq('ref_id', confirmation.ref_id)
++      .eq('type', confirmation.type)
++    if (readError) throw readError
++    const completed = new Set(receipts?.map(row => row.channel))
++    const failed: string[] = []
++
++    async function recordDelivery(channel: string, sent: boolean) {
++      if (!sent) {
++        failed.push(channel)
++        return
++      }
++      const { error } = await supabase.from('notification_log').insert({ ...confirmation, channel })
++      if (error && error.code !== '23505') throw error
++    }
++
++    function deliveryResponse(email?: string) {
++      const details = email ? { email } : {}
++      return failed.length
++        ? NextResponse.json({ sent: false, failed, ...details }, { status: 502 })
++        : NextResponse.json({ sent: true, ...details })
++    }
++
+     // ── Telegram → владельцу ────────────────────────────────────────────────
+-    if (biz?.telegram_bot_token && biz?.telegram_chat_id) {
+-      await sendTelegramMessage(
++    if (biz?.telegram_bot_token && biz?.telegram_chat_id && !completed.has('telegram_owner')) {
++      const sent = await sendTelegramMessage(
+         biz.telegram_bot_token,
+         biz.telegram_chat_id,
+         tplNewBooking({
+@@ -117,11 +143,12 @@ export async function POST(req: NextRequest) {
+           source: appt.source ?? undefined,
+         })
+       )
++      await recordDelivery('telegram_owner', sent)
+     }
+ 
+     // ── Telegram → клиенту (если уже подключён) ─────────────────────────────
+-    if (biz?.telegram_bot_token && client?.telegram_id) {
+-      await sendTelegramMessage(
++    if (biz?.telegram_bot_token && client?.telegram_id && !completed.has('telegram_client')) {
++      const sent = await sendTelegramMessage(
+         biz.telegram_bot_token,
+         client.telegram_id,
+         tplConfirmClient({
+@@ -133,11 +160,12 @@ export async function POST(req: NextRequest) {
+           address: biz.address ?? undefined,
+         })
+       )
++      await recordDelivery('telegram_client', sent)
+     }
+ 
+     // ── Viber → владельцу ───────────────────────────────────────────────────
+-    if (biz?.viber_bot_token && biz?.viber_chat_id) {
+-      await sendViberMessage(
++    if (biz?.viber_bot_token && biz?.viber_chat_id && !completed.has('viber_owner')) {
++      const sent = await sendViberMessage(
+         biz.viber_bot_token,
+         biz.viber_chat_id,
+         viberTplNewBooking({
+@@ -149,11 +177,12 @@ export async function POST(req: NextRequest) {
+           source: appt.source ?? undefined,
+         })
+       )
++      await recordDelivery('viber_owner', sent)
+     }
+ 
+     // ── Viber → клиенту (если уже подключён) ────────────────────────────────
+-    if (biz?.viber_bot_token && client?.viber_user_id) {
+-      await sendViberMessage(
++    if (biz?.viber_bot_token && client?.viber_user_id && !completed.has('viber_client')) {
++      const sent = await sendViberMessage(
+         biz.viber_bot_token,
+         client.viber_user_id,
+         viberTplConfirmClient({
+@@ -165,14 +194,15 @@ export async function POST(req: NextRequest) {
+           address: biz.address ?? undefined,
+         })
+       )
++      await recordDelivery('viber_client', sent)
+     }
+ 
+     // ── WhatsApp → клиенту ──────────────────────────────────────────────────
+     const waCredentials = biz?.meta_whatsapp_phone_number_id && biz?.meta_whatsapp_access_token
+       ? { phoneNumberId: biz.meta_whatsapp_phone_number_id, accessToken: biz.meta_whatsapp_access_token }
+       : undefined
+-    if (client?.whatsapp_number) {
+-      await sendWhatsAppMessage(
++    if (client?.whatsapp_number && !completed.has('whatsapp_client')) {
++      const sent = await sendWhatsAppMessage(
+         client.whatsapp_number,
+         waTplBookingConfirmation({
+           clientName: client.name,
+@@ -185,6 +215,7 @@ export async function POST(req: NextRequest) {
+         }),
+         waCredentials
+       )
++      await recordDelivery('whatsapp_client', sent)
+     }
+ 
+     // ── Email → клиенту ─────────────────────────────────────────────────────
+@@ -192,22 +223,11 @@ export async function POST(req: NextRequest) {
+     // since the DB record may belong to an existing client found by phone who has a different email.
+     const recipientEmail = formEmail || client?.email
+     if (!recipientEmail) {
+-      return NextResponse.json({ sent: true, email: 'skipped: no client email' })
++      return deliveryResponse('skipped: no client email')
+     }
+ 
+-    // Check dedup BEFORE sending — log record is written only after a successful send,
+-    // so a failed send leaves no trace and can be retried freely.
+-    const { data: alreadySent } = await supabase
+-      .from('notification_log')
+-      .select('id')
+-      .eq('business_id', appt.business_id)
+-      .eq('ref_id', appt.id)
+-      .eq('type', 'confirm')
+-      .eq('channel', 'email')
+-      .maybeSingle()
+-
+-    if (alreadySent) {
+-      return NextResponse.json({ sent: true, email: 'skipped: already sent' })
++    if (completed.has('email')) {
++      return deliveryResponse('skipped: already sent')
+     }
+ 
+     const calendarUrl = buildGCalUrlFromISO({
+@@ -232,18 +252,9 @@ export async function POST(req: NextRequest) {
+       calendarUrl,
+     })
+ 
+-    // Record only after a confirmed successful send
+-    const { error: logErr } = await supabase.from('notification_log').insert({
+-      business_id: appt.business_id,
+-      ref_id: appt.id,
+-      type: 'confirm',
+-      channel: 'email',
+-    })
+-    if (logErr && logErr.code !== '23505') {
+-      console.error('[email/confirm] notification_log insert error:', logErr.message)
+-    }
++    await recordDelivery('email', true)
+ 
+-    return NextResponse.json({ sent: true })
++    return deliveryResponse()
+   } catch (err) {
+     console.error('[email/confirm]', err)
+     return NextResponse.json({ error: 'internal' }, { status: 500 })
+diff --git a/lib/telegram.ts b/lib/telegram.ts
+index c90a6ab..3c6bba9 100644
+--- a/lib/telegram.ts
++++ b/lib/telegram.ts
+@@ -48,8 +48,12 @@ export async function sendTelegramMessage(
+   text: string,
+   parseMode: 'HTML' | 'Markdown' = 'HTML'
+ ): Promise<boolean> {
++  // Confirmation can send twice (owner and client) within a 15-second request.
++  const controller = new AbortController()
++  const timeout = setTimeout(() => controller.abort(), 3000)
+   try {
+     const res = await fetch(`${BASE}${token}/sendMessage`, {
++      signal: controller.signal,
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json' },
+       body: JSON.stringify({
+@@ -68,6 +72,8 @@ export async function sendTelegramMessage(
+   } catch (err) {
+     console.error('[telegram] sendMessage exception:', err)
+     return false
++  } finally {
++    clearTimeout(timeout)
+   }
+ }
+ 
+diff --git a/tests/unit/email-confirm-retry.spec.ts b/tests/unit/email-confirm-retry.spec.ts
+new file mode 100644
+index 0000000..c1e49c8
+--- /dev/null
++++ b/tests/unit/email-confirm-retry.spec.ts
+@@ -0,0 +1,41 @@
++import { NextRequest } from 'next/server'
++import { afterEach, expect, it, vi } from 'vitest'
++import { POST } from '@/app/api/email/confirm/route'
++import { makeFakeSupabase } from './helpers/fake-supabase'
++
++const db = makeFakeSupabase({ tables: {
++  appointments: [{ id: 'appt', business_id: 'biz', starts_at: '2026-01-01T12:00:00Z', clients: { telegram_id: 'client' } }],
++  businesses: [{ id: 'biz', telegram_bot_token: 'fixture', telegram_chat_id: 'owner' }],
++} })
++vi.mock('@supabase/supabase-js', () => ({ createClient: () => db }))
++
++afterEach(() => {
++  vi.unstubAllGlobals()
++  vi.unstubAllEnvs()
++})
++
++it('retries only the failed recipient after a partial Telegram delivery', async () => {
++  vi.stubEnv('INTERNAL_API_SECRET', 'fixture')
++  const attempts: string[] = []
++  let healthy = false
++  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
++    const { chat_id } = JSON.parse(String(init.body))
++    attempts.push(chat_id)
++    const ok = healthy || chat_id === 'owner'
++    return Response.json({ ok }, { status: ok ? 200 : 500 })
++  })
++  const confirm = () => POST(new NextRequest('http://localhost/api/email/confirm', {
++    method: 'POST', headers: { Authorization: 'Bearer fixture' }, body: JSON.stringify({ appointmentId: 'appt' }),
++  }))
++
++  const first = await confirm()
++  expect(first.status).toBe(502)
++  expect(await first.json()).toMatchObject({ sent: false, failed: ['telegram_client'] })
++  expect(attempts).toEqual(['owner', 'client'])
++
++  healthy = true
++  expect((await confirm()).status).toBe(200)
++  expect(attempts).toEqual(['owner', 'client', 'client'])
++  expect((await confirm()).status).toBe(200)
++  expect(attempts).toEqual(['owner', 'client', 'client'])
++})
+diff --git a/tests/unit/email-confirm-telegram.spec.ts b/tests/unit/email-confirm-telegram.spec.ts
+new file mode 100644
+index 0000000..6902b71
+--- /dev/null
++++ b/tests/unit/email-confirm-telegram.spec.ts
+@@ -0,0 +1,38 @@
++import { afterEach, expect, it, vi } from 'vitest'
++import { NextRequest } from 'next/server'
++import { makeFakeSupabase } from './helpers/fake-supabase'
++import { POST } from '@/app/api/email/confirm/route'
++
++vi.mock('@supabase/supabase-js', () => ({ createClient: () => makeFakeSupabase({ tables: {
++  appointments: [{ id: 'appt', business_id: 'biz', starts_at: '2026-01-01T12:00:00Z', clients: { telegram_id: 'client' } }],
++  businesses: [{ id: 'biz', telegram_chat_id: 'owner', telegram_bot_token: 'fixture' }],
++} }) }))
++
++afterEach(() => {
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++  vi.unstubAllEnvs()
++})
++
++it('aborts stalled owner and client Telegram sends and reports failure before the request deadline', async () => {
++  vi.useFakeTimers()
++  vi.stubEnv('INTERNAL_API_SECRET', 'fixture')
++  const aborted: string[] = []
++  vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
++    init.signal?.addEventListener('abort', () => {
++      aborted.push(JSON.parse(String(init.body)).chat_id)
++      reject(init.signal?.reason)
++    })
++  }))
++
++  const request = new NextRequest('http://localhost/api/email/confirm', {
++    method: 'POST', headers: { Authorization: 'Bearer fixture' }, body: JSON.stringify({ appointmentId: 'appt' }),
++  })
++  let response: Response | undefined
++  const done = POST(request).then(res => { response = res })
++  await vi.advanceTimersByTimeAsync(14_999)
++  expect(aborted).toEqual(['owner', 'client'])
++  expect(response?.ok).toBe(false)
++  await done
++  expect(await response!.json()).toMatchObject({ sent: false, failed: ['telegram_owner', 'telegram_client'] })
++})

@@ -1,0 +1,74 @@
+{
+  "id": "confirm-retry-after-http500",
+  "from": "runs/cases-26bd513f-06ac-4f0c-8cf9-c76b3de7b76c/cases/confirm-retry-after-http500.json",
+  "basePatch": "runs/fix-46c2b01d-d192-4c70-991e-432aac2c0bb8/fix.patch",
+  "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+  "proof": {
+    "a": {
+      "pass": true,
+      "reason": "all discovered checks passed",
+      "checks": [
+        {
+          "id": "lint",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test:unit",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "tsc",
+          "status": "succeeded",
+          "exitCode": 0
+        }
+      ]
+    },
+    "b": {
+      "pass": true,
+      "reason": "new assertions failed on original",
+      "tests": [
+        "tests/unit/email-confirm-retry.spec.ts"
+      ],
+      "failedAssertions": [
+        1
+      ]
+    },
+    "c": {
+      "pass": true,
+      "reason": "new tests passed on fixed code",
+      "tests": [
+        "tests/unit/email-confirm-retry.spec.ts"
+      ],
+      "passedAssertions": [
+        1
+      ]
+    },
+    "d": {
+      "pass": false,
+      "reason": "Fixed code did not yield “as expected” twice."
+    },
+    "e": {
+      "pass": false,
+      "reason": "Healthy flow did not succeed twice on both versions with matching recorded outside calls."
+    }
+  },
+  "verdict": "not proven",
+  "note": "Only email confirmations were recorded, so retrying after a Telegram failure could notify the owner twice. The confirmation route now records successful deliveries by appointment, channel, and recipient role. A later request skips those deliveries and retries only what failed.\n\nThe new regression test reproduces the duplicate on the original code. With the fix, only the failed client delivery is retried after Telegram recovers, and a third request sends nothing. All 51 unit tests pass. Changes are uncommitted.",
+  "replayCode": {
+    "original": {
+      "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+      "patch": "private/base.patch"
+    },
+    "fixed": {
+      "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+      "patch": "fix.patch"
+    }
+  }
+}
