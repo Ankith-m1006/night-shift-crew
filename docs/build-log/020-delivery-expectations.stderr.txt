@@ -1,0 +1,29 @@
+tirion: session sess_4a62480cace1ec6e
+tool: list_dir · .
+tool: glob · **/*brief*
+tool: shell · git status --short && ls docs
+tool: shell · ls cases/pronto src src/bad-night targets test && cat src/bad-night/cases.mjs docs/cases.md
+tool: read_slice · cases/pronto/scheduled-notifications-http500.json
+tool: apply_patch · cases/pronto/scheduled-http500-other-channels.json
+tool: delegate
+subagent: #1 Implement fixture variant dueRecipients · started · gpt-6.2-astra
+subagent: #1 Implement fixture variant dueRecipients · completed · `h.restore(caseStartedAt, fixture)` now prepares 1–3 distinct due recipients. The seed remains neutral, and omitting `fixture` preserves the one-recipient default. Both phases receive identical appointment IDs and times. The receipt field is **`fixtureRecipient`**: a lowercase SHA-256 hash shared across a client’s channel aliases and distinct between clients. New HTTP and SMTP receipts do not expose the underlying addresses or ordinal. Public evidence retains the hash and still accepts legacy numeric IDs. Changed the Pronto adapter and case harness, fake services, evidence projection, and their fixture, SMTP, and evidence tests. All 44 focused tests passed. No real cases were run. · gpt-6.2-astra · 2m 49s
+tool: shell · cat src/bad-night/case-fixer.mjs src/bad-night/case-evidence.mjs test/cases.test.mjs && git diff -- targets/pronto/adapter.mjs src/bad-night/pronto-cases.mjs src/edge/fake-services.mjs
+tool: shell · cat src/judge/evidence-rules.mjs && sed -n '20,64p' src/bad-night/case-fixer.mjs && head -48 test/cases.test.mjs && cat targets/pronto/adapter.mjs
+tool: grep · runCaseFixer|Case expectation:|dueRecipients|fixtureRecipients
+tool: shell · cat targets/pronto/adapter.mjs && sed -n '54,88p' test/fix-checks.test.mjs && date +%F && cat src/bad-night/pronto-cases.mjs
+tool: shell · sed -n '95,200p' targets/pronto/adapter.mjs; sed -n '63,80p' test/fix-checks.test.mjs; date +%F; cat package.json; cat src/edge/fake-services.mjs
+tool: grep · flowSpec|loadCases|noRepeatDeliveries
+tool: apply_patch · src/judge/evidence-rules.mjs
+tool: apply_patch · src/judge/evidence-rules.mjs · failed: the search text occurs once in src/bad-night/case-fixer.mjs, on line 8, and you have seen only lines of it that shell output showed (shell call call_ed423e53e6d54c64bd9ed8d469e750ba), not a read of the file, which did not include all of those lines; they are under current_text
+tool: apply_patch · src/bad-night/case-fixer.mjs
+tool: apply_patch · test/cases.test.mjs
+tool: shell · files=(); for f in test/*.test.mjs; do [[ $f == test/isolation.test.mjs ]] || files+=("$f"); done; node --test "${files[@]}" > /tmp/night-shift-020-tests.log; rc=$?; tail -20 /tmp/night-shift-020-tests.log; exit $rc
+tool: shell · files=(); for f in test/*.test.mjs; do [[ $f == test/isolation.test.mjs ]] || files+=("$f"); done; node --test "${files[@]}" > /tmp/night-shift-020-tests.log; rc=$?; tail -20 /tmp/night-shift-020-tests.log; exit $rc · failed: the apply_patch call before it in this response (call 1) failed, so this command was skipped: it would have checked the files that edit left unchanged; run it again once the edit applies
+tool: apply_patch · test/cases.test.mjs · failed: the search text occurs once in test/cases.test.mjs, on line 35, and you have seen only lines of it that shell output showed (shell call call_ed423e53e6d54c64bd9ed8d469e750ba), not a read of the file, which did not include all of those lines; they are under current_text
+tool: apply_patch · test/cases.test.mjs
+tool: shell · files=(); for f in test/*.test.mjs; do [[ $f == test/isolation.test.mjs ]] || files+=("$f"); done; node --test "${files[@]}" > /tmp/night-shift-020-tests.log; rc=$?; awk '/^not ok/{print}' /tmp/night-shift-020-tests.log; tail -12 /tmp/night-shift-020-tests.log; exit $rc
+tool: shell · git diff --check && git diff --stat && git diff -- src/bad-night/case-evidence.mjs test/harness-lifecycle.test.mjs test/fixtures/smtp-check.mjs test/evidence-rules.test.mjs && git status --short
+tool: shell · node --test test/case-requests.test.mjs test/cases.test.mjs test/crew.test.mjs test/edge.test.mjs test/evidence-rules.test.mjs test/fix-checks.test.mjs test/fix-replay.test.mjs test/fix-verdict.test.mjs test/harness-lifecycle.test.mjs test/harness.test.mjs test/limit-flags.test.mjs test/neutral-replies.test.mjs test/order.test.mjs test/private-cleanup.test.mjs test/recorder.test.mjs test/replay-from.test.mjs test/runlog.test.mjs test/scout-static.test.mjs test/tools.test.mjs
+tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+tirion: completed in 5m 52s · 21 tool calls · 2 failed · at least 18 files · gpt-6.2-astra · 967,669 input and 8,926 output tokens · $1.23 · session sess_4a62480cace1ec6e

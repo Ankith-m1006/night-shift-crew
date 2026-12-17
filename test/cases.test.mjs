@@ -18,11 +18,11 @@ function suite(t, { replies, cases = [c], stop, openHarness } = {}) {
       calls.push('run');
       const reply = replies[index++];
       if (reply instanceof Error) throw reply;
-      const [status, body = 'ok', applied = true] = reply;
+      const [status, body = 'ok', applied = true, receipts] = reply;
       return { response: [{ status, body, headers: {}, complete: true }], dbChanges: [{ table: 'jobs', kind: 'changed', id: 'test-sensitive', states: [], contentHash: 'same' }], serverLog: { alive: true, lines: [{ stream: 'stdout', line: 'test-sensitive' }] }, elapsedMs: 10, flowTimeoutMs: 1000,
         appliedFaults: plan && applied ? [[c.dependency, plan.fault]] : [],
         outsideCalls: { edge: [{ host: c.dependency, method: 'GET', path: '/test-sensitive', fault: plan?.fault, faultApplied: !!plan && applied }],
-          fake: plan ? [] : [{ originalHost: c.dependency, method: 'GET', path: '/test-sensitive', bodySha256: 'hash' }] } };
+          fake: receipts ?? (plan ? [] : [{ originalHost: c.dependency, method: 'GET', path: '/test-sensitive', bodySha256: 'hash' }]) } };
     } };
   return { run, harness, execute: opts => runCases({ cases, run, openHarness: openHarness ?? (() => harness), ...opts }), calls, log, read: () => JSON.parse(readFileSync(join(dir, 'cases', 'notify.json'))) };
 }
@@ -33,6 +33,34 @@ test('setup report uses only the sanitized diagnostic', async t => {
   assert.deepEqual(s.read().attempts, [{ evidence: {}, phase: 'setup', stage: 'seed', result: 'could not run', message: safeMessage }]);
 });
 const good = [[200], [502, 'failed'], [200]];
+test('delivery expectations compare accepted receipts per recipient, independently of recovery', async t => {
+  const first = '1'.repeat(64), second = '2'.repeat(64);
+  const send = (fixtureRecipient, originalHost) => ({ fixtureRecipient, originalHost, method: 'POST', path: '/send' });
+  const a = send(first, 'working.invalid'), b = send(second, 'working.invalid'), down = send(second, c.dependency);
+  const baseline = [a, b, down];
+  const variant = { ...c, fixture: { dueRecipients: 2 }, expect: { otherDestinationsDuringFault: true, everyRecipientDuringFault: true } };
+  for (const [actual, missing] of [
+    [[a, b], []],
+    [[a, a, down, { ...b, method: 'GET' }], ['otherDestinationsDuringFault', 'everyRecipientDuringFault']],
+    [[a, { ...b, path: '/alternate' }], ['otherDestinationsDuringFault']]
+  ]) {
+    const trial = [[200, 'ok', true, baseline], [502, 'failed', true, actual], [200, 'ok', true, baseline]];
+    const s = suite(t, { cases: [variant], replies: [...trial, ...trial] });
+    const restored = [];
+    s.harness.restore = (_, fixture) => restored.push(fixture);
+    const [row] = await s.execute();
+    assert.deepEqual(restored, Array(4).fill(variant.fixture));
+    assert.equal(row.result, missing.length ? 'not as expected' : 'as expected');
+    for (const attempt of row.attempts) {
+      assert.deepEqual(attempt.findings.map(f => f.ruleId), missing);
+      for (const { evidence, ruleId } of attempt.findings) {
+        const field = ruleId === 'everyRecipientDuringFault' ? 'recipients' : 'destinations';
+        assert.equal(JSON.parse(evidence[`healthy.${field}`]).length, 2);
+        assert.ok(Array.isArray(JSON.parse(evidence[`faulted.${field}`])));
+      }
+    }
+  }
+});
 test('each repeat restores baseline and fault state but preserves faulted DB for recovery', async t => {
   const s = suite(t, { replies: [...good, ...good] });
   const [row] = await s.execute();

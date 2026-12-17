@@ -7,6 +7,7 @@ import { parseLimits } from '../limit-flags.mjs';
 import { syntheticReply } from '../edge/node-http.mjs';
 import { CREW_ROOT, Run, LimitReached, StopRequested, loadConfig, readJson, writeJsonAtomic } from '../run.mjs';
 import { evaluate, successfulFlow } from '../judge/evidence-rules.mjs';
+import { deliveryExpectations, deliveryFindings } from './delivery-expectations.mjs';
 import { caseEvidence } from './case-evidence.mjs';
 
 const rules = 'no findings from evidence-rules R1 to R9';
@@ -19,6 +20,8 @@ export function loadCases(dir, only) {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(c.id ?? '') || typeof c.id !== 'string' || ids.has(c.id) ||
         !/^flows\/pronto\/[\w-]+\.json$/.test(c.flow) || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(c.dependency) ||
         !faults.includes(c.fault) || c.expect?.rules !== rules || c.expect?.recovery !== recovery ||
+        Object.keys(deliveryExpectations).some(k => c.expect[k] !== undefined && typeof c.expect[k] !== 'boolean') ||
+        (c.fixture !== undefined && !(Number.isSafeInteger(c.fixture?.dueRecipients) && c.fixture.dueRecipients > 0)) ||
         (c.expect.maxStatus !== undefined && !(Number.isInteger(c.expect.maxStatus) && c.expect.maxStatus >= 100 && c.expect.maxStatus <= 599)) ||
         typeof c.notes !== 'string' || !c.notes.trim()) throw Error(`Invalid case file: ${file}`);
     ids.add(c.id);
@@ -45,14 +48,14 @@ async function attempt(c, h, signal, run) {
   try {
     run.checkpointGuard(`before healthy ${c.id}`);
     await h.setPlan(null);
-    await h.restore(caseStartedAt);
+    await h.restore(caseStartedAt, c.fixture);
     const healthy = await observePhase();
     if (!complete(healthy, flow) || !healthy.outsideCalls.edge.some(e => e.host === c.dependency && !e.faultApplied)) {
       return { evidence, result: 'could not run healthy', statuses: statuses(healthy), dependencyReached: healthy.outsideCalls.edge.some(e => e.host === c.dependency) };
     }
     phase = 'faulted';
     run.checkpointGuard(`before faulted ${c.id}`);
-    await h.restore(caseStartedAt);
+    await h.restore(caseStartedAt, c.fixture);
     await h.setPlan(c);
     const faulted = await observePhase();
     phase = 'recovery';
@@ -60,6 +63,7 @@ async function attempt(c, h, signal, run) {
     await h.setPlan(null);
     const recovered = await observePhase();
     const findings = evaluate({ healthy, faulted, recovery: recovered, noRepeatDeliveries: c.expect.noRepeatDeliveries, fault: { host: c.dependency, dummySecrets: h.dummySecrets, upstreamBody: ['http500', 'rate_limit'].includes(c.fault) ? syntheticReply(c.fault).body : undefined } });
+    findings.push(...deliveryFindings(c, healthy, faulted));
     if (c.expect.noRepeatDeliveries && (faulted.response.length !== flow.steps.length || faulted.response.some(r => !r.complete)))
       findings.push(check('retry', 'faulted.statuses', statuses(faulted)));
     if (!faulted.appliedFaults.some(([host, fault]) => host === c.dependency && fault === c.fault))
@@ -115,7 +119,7 @@ export async function runCases({ cases, run, openHarness, patchFile, report = ()
         }
         const result = attempts.some(a => a.result === 'could not run') ? 'could not run' :
           attempts.length === 2 && signature(attempts[0]) !== signature(attempts[1]) ? 'flaky' : attempts[0].result;
-        const row = { pass, id: c.id, flow: c.flow, dependency: c.dependency, fault: c.fault, expect: c.expect, result, attempts };
+        const row = { pass, id: c.id, flow: c.flow, dependency: c.dependency, fault: c.fault, ...(c.fixture && { fixture: c.fixture }), expect: c.expect, result, attempts };
         if (results.has(c.id)) {
           const priorDir = run.path('cases', `pass-${completed(c.id)}`);
           mkdirSync(priorDir, { recursive: true });

@@ -23,7 +23,7 @@ export function loadConfirmedCase(id, from, config) {
   const evidence = readJson(from);
   const [caseDef] = loadCases(join(CREW_ROOT, 'cases', config.target.name), id);
   const rules = a => a.findings?.map(f => f.ruleId).sort();
-  if (!isDeepStrictEqual(state.target, config.target) || ['id', 'flow', 'dependency', 'fault', 'expect'].some(k => !isDeepStrictEqual(caseDef[k], evidence[k])) ||
+  if (!isDeepStrictEqual(state.target, config.target) || ['id', 'flow', 'dependency', 'fault', 'fixture', 'expect'].some(k => !isDeepStrictEqual(caseDef[k], evidence[k])) ||
       evidence.result !== 'not as expected' || evidence.attempts?.length !== 2 || !evidence.attempts.every(a => a.result === 'not as expected' && rules(a)?.some(r => /^R[1-9]$/.test(r))) ||
       !isDeepStrictEqual(...evidence.attempts.map(rules))) throw Error('Case not confirmed at pinned target');
   return { evidence, caseDef, path };

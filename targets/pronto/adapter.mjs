@@ -90,7 +90,7 @@ const id = n => `97437524-98ac-4bf3-b842-${String(n).padStart(12, '0')}`;
 const phone = n => `+120255501${String(n).padStart(2, '0')}`;
 const email = name => `${name}@night-shift.test`;
 // Sender-specific aliases for these synthetic, single-notification-per-user
-// flows. Only the small ordinal is eligible for a fake-service receipt.
+// flows. All channels map to the same ordinal; fakes record only its digest.
 export function fixtureRecipientProfiles(smtpHost) {
   const entries = [0, 1, 2, 3]; // owner, then seeded clients
   const profile = (field, addresses) => ({ field, aliases: Object.fromEntries(entries.flatMap(n => addresses(n).map(a => [a, n + 1]))) });
@@ -174,10 +174,18 @@ export async function seed(options, db = fixtureClient(options)) {
 export async function prepareCaseFixture(options, db = fixtureClient(options)) {
   const { caseStartedAt } = options;
   if (!Number.isSafeInteger(caseStartedAt)) throw Error('Expected a case start time in milliseconds');
+  const count = options.fixture === undefined ? 1 : options.fixture?.dueRecipients;
+  if (!Number.isInteger(count) || count < 1 || count > 3) throw Error('Expected dueRecipients between 1 and 3');
   const start = caseStartedAt + 86_400_000;
-  await upsertFixture(db, 'appointments', { id: id(41), business_id: id(2), client_id: id(31), employee_id: id(11),
-    service_id: id(21), status: 'confirmed', starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1_800_000).toISOString(), price: 25 });
-  const { error } = await db.from('notification_log').delete().eq('business_id', id(2))
-    .eq('ref_id', id(41)).in('type', ['confirm', 'reminder_24h']).eq('channel', 'email');
-  if (error) throw Error('Could not prepare fixture reminder');
+  const business_id = id(2);
+  // One staff member per simultaneous appointment avoids double booking.
+  if (count === 3) await upsertFixture(db, 'employees', { id: id(13), business_id, name: 'Staff 3', email: email('fixture-staff-3'), phone: phone(13) });
+  for (let n = 1; n <= count; n++) {
+    const ref = id(40 + n);
+    await upsertFixture(db, 'appointments', { id: ref, business_id, client_id: id(30 + n), employee_id: id(10 + n),
+      service_id: id(21), status: 'confirmed', starts_at: new Date(start).toISOString(), ends_at: new Date(start + 1_800_000).toISOString(), price: 25 });
+    const { error } = await db.from('notification_log').delete().eq('business_id', business_id)
+      .eq('ref_id', ref).in('type', ['confirm', 'reminder_24h']).eq('channel', 'email');
+    if (error) throw Error('Could not prepare fixture reminder');
+  }
 }

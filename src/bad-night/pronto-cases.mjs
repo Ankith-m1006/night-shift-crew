@@ -95,10 +95,10 @@ export async function openHarness({ runDir, config, cases, source, deps, patchFi
     signal?.throwIfAborted();
     stage = 'baseline dump';
     await dumpDatabase(db);
-    async function restore(caseStartedAt) {
+    async function restore(caseStartedAt, fixture) {
       await restoreFrom(db);
       signal?.throwIfAborted();
-      await pronto.prepareCaseFixture({ workspace, env, caseStartedAt });
+      await pronto.prepareCaseFixture({ workspace, env, caseStartedAt, fixture });
     }
     stage = 'fake services';
     const planPath = join(root, 'plan.json'), fakeServiceLog = join(root, 'fake.jsonl');

@@ -56,7 +56,7 @@ export function registerSmtpTest() {
       timestamp: row.timestamp, channel: 'smtp', originalHost: 'smtp.invalid', recipientCount: 2, bodySize: Buffer.byteLength(body),
       bodySha256: createHash('sha256').update(body).digest('hex'),
     });
-    assert.deepEqual(single, {...row,timestamp:single.timestamp,recipientCount:1,fixtureRecipient:1});
+    assert.deepEqual(single, {...row,timestamp:single.timestamp,recipientCount:1,fixtureRecipient:createHash('sha256').update('fixture-recipient:1').digest('hex')});
     assert.deepEqual(fake.calls(), [row,single]);
     fake.assertHealthy();
     assert.doesNotMatch(await readFile(edgeLog, 'utf8'), /private\.invalid|Private ☕/);

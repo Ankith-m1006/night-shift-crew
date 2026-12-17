@@ -74,7 +74,7 @@ function netWrites(faulted, recovery) {
 // Count accepted sends at each destination, not attempts or payload hashes:
 // retries can regenerate message IDs, timestamps and signatures.
 const smtp = c => c.channel === 'smtp' || c.recipientCount != null;
-const sends = o => o.outsideCalls.fake.filter(c => smtp(c) || write(c));
+export const sends = o => o.outsideCalls.fake.filter(c => smtp(c) || write(c));
 const destination = c => JSON.stringify([smtp(c) ? 'smtp' : 'http', c.originalHost ?? c.host, c.method, c.path, c.fixtureRecipient]);
 
 // Reserve ordinary healthy destinations first. A fallback needs a *surplus*

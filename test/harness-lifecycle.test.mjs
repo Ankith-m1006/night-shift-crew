@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { seed, prepareCaseFixture } from '../targets/pronto/adapter.mjs';
+import { seed, prepareCaseFixture, fixtureRecipientProfiles } from '../targets/pronto/adapter.mjs';
 import { cleanupStaleServers, trackServer } from '../src/harness/server-pid.mjs';
 import { dumpDatabase, readTables } from '../src/harness/db.mjs';
 import { startServer } from '../src/harness/server.mjs';
@@ -30,6 +30,46 @@ test('baseline is neutral; each case gets a stable appointment relative to its o
     assert.equal(Date.parse(row.starts_at) - caseStartedAt, 86_400_000);
     assert.equal(Date.parse(row.ends_at) - Date.parse(row.starts_at), 1_800_000);
     assert.equal(deletes.at(-1), 'notification_log');
+  }
+});
+
+test('dueRecipients prepares distinct seeded clients and clears only their reminder state in both restores', async () => {
+  const caseStartedAt = Date.parse('2026-01-02T00:00:00Z');
+  const puts = [], deletes = [];
+  const db = { auth: { admin: { getUserById: () => ({ data: { user: { email: 'fixture-owner@night-shift.test' } } }) } },
+    from(table) { return { upsert: row => { puts.push([table, row]); return { status: 201 }; },
+      delete() { assert.equal(table, 'notification_log'); deletes.push({}); return this; },
+      eq(key, value) { deletes.at(-1)[key] = value; return this; }, in(key, value) { return this.eq(key, value); } }; } };
+  await seed({ env: {} }, db);
+  const clients = puts.find(([table]) => table === 'clients')[1];
+  const profiles = fixtureRecipientProfiles('smtp.test');
+  for (const count of [2, 3]) {
+    let healthy;
+    for (let phase = 0; phase < 2; phase++) {
+      puts.length = deletes.length = 0;
+      await prepareCaseFixture({ caseStartedAt, fixture: { dueRecipients: count } }, db);
+      const rows = puts.filter(([table]) => table === 'appointments').map(([, row]) => row);
+      assert.equal(rows.length, count);
+      assert.equal(new Set(rows.map(row => row.employee_id)).size, count);
+      assert.deepEqual(deletes, rows.map(row => ({ business_id: row.business_id, ref_id: row.id, type: ['confirm', 'reminder_24h'], channel: 'email' })));
+      const identities = rows.map(row => {
+        assert.equal(row.status, 'confirmed');
+        assert.equal(Date.parse(row.starts_at), caseStartedAt + 86_400_000);
+        const client = clients.find(c => c.id === row.client_id);
+        const id = profiles['api.telegram.org'].aliases[client.telegram_id];
+        assert.ok(Number.isSafeInteger(id));
+        for (const [host, alias] of [['chatapi.viber.com',client.viber_user_id], ['graph.facebook.com',client.whatsapp_number.slice(1)], ['api.resend.com',client.email], ['smtp.test',client.email]]) {
+          assert.equal(profiles[host].aliases[alias], id);
+        }
+        return id;
+      });
+      assert.equal(new Set(identities).size, count);
+      if (phase === 0) healthy = rows;
+      else assert.deepEqual(rows, healthy);
+    }
+  }
+  for (const dueRecipients of [0, 1.5, 4, '2']) {
+    await assert.rejects(prepareCaseFixture({ caseStartedAt, fixture: { dueRecipients } }, db), /dueRecipients/);
   }
 });
 

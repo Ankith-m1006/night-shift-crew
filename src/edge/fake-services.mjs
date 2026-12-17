@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 
 // One atomic plan snapshot per send. Never persist an address, parsed body,
-// or caller-provided token: the receipt may carry only a fixture ordinal.
+// or caller-provided token: hash the synthetic, cross-channel ordinal only.
 const readPlan = path => path ? JSON.parse(readFileSync(path, 'utf8')) : {};
 function infrastructure() {
   let failure;
@@ -26,7 +26,7 @@ function identify(profile, value) {
   if (Array.isArray(value) && value.length === 1) [value] = value;
   if (!profile?.aliases || !(typeof value === 'string' || Number.isSafeInteger(value))) return {};
   const id = Object.hasOwn(profile.aliases, value) && profile.aliases[value];
-  return Number.isSafeInteger(id) && id > 0 ? { fixtureRecipient: id } : {};
+  return Number.isSafeInteger(id) && id > 0 ? { fixtureRecipient: createHash('sha256').update(`fixture-recipient:${id}`).digest('hex') } : {};
 }
 function jsonRecipient(profile, parts) {
   if (!parts) return {};

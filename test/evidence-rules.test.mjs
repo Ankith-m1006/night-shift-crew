@@ -85,9 +85,10 @@ test('judge isolated healthy, faulted and retry flows through the edge preload',
     await install(null); const recovery = await run();
     assert.deepEqual(recovery.outsideCalls.fake, []);
     const primary = healthy.outsideCalls.fake.at(-1), backup = faulted.outsideCalls.fake.at(-1);
-    assert.equal(primary.fixtureRecipient, 2);
+    assert.match(primary.fixtureRecipient, /^[0-9a-f]{64}$/);
     if (variant !== 'dropped') {
-      assert.equal(backup.fixtureRecipient, variant === 'wrong' ? 3 : 2);
+      assert.match(backup.fixtureRecipient, /^[0-9a-f]{64}$/);
+      assert.equal(primary.fixtureRecipient === backup.fixtureRecipient, variant === 'fallback');
       assert.notEqual(primary.bodySha256, backup.bodySha256);
     }
     assert.doesNotMatch(JSON.stringify([...healthy.outsideCalls.fake, ...faulted.outsideCalls.fake]), /9000000001|fixture-client-viber/);

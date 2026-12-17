@@ -61,7 +61,7 @@ test('stacked red isolates the new regression and runs it on the first fix', asy
   const app = ctx.path('work', 'case-fixer', 'app');
   const result = 'not as expected';
   const attempt = { result, findings: ['R5', 'R7', 'R5', 'maxStatus'].map(ruleId => ({ ruleId })) };
-  const expect = { maxStatus: 503, recovery: 'retry succeeds' };
+  const expect = { maxStatus: 503, recovery: 'retry succeeds', otherDestinationsDuringFault: true, everyRecipientDuringFault: true };
   await runCaseFixer({ ...f.args, flow: { steps: [{ json: { apiKey: 'fixture-key-value' } }] },
     evidence: { result, expect, fault: 'timeout', attempts: [attempt, attempt] } }, {
     sandboxFor: () => ({}), runner: { run({ task }) {
@@ -70,6 +70,8 @@ test('stacked red isolates the new regression and runs it on the first fix', asy
       assert.match(task, /R5: Repeating a request/);
       assert.equal(task.match(/R5:/g).length, 1);
       assert.match(task, /R7: Work still owed/);
+      assert.match(task, /same recipient, host, method and path/);
+      assert.match(task, /every recipient reached when healthy must receive at least one delivery on a working channel/);
       assert.doesNotMatch(task, /R2:|time budget|notification|fixture-key-value/);
       assert.equal(readFileSync(join(app, 'calc.mjs'), 'utf8'), 'export default 3;\n');
       writeFileSync(join(app, 'calc.mjs'), 'export default 2;\n');
