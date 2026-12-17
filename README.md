@@ -12,6 +12,10 @@ The five-step table below describes the first prototype (mutation testing), whic
 | 4. Judge | code + SonarQube | Trusts nothing the Fixer said. It rebuilds from the pinned commit and checks that the fix makes every check pass, that the new test passes on the original code, and that replaying the same fault is caught again. It also checks that no lines were removed from existing tests, then asks SonarQube for its quality gate. |
 | 5. Reporter | code | Writes `REPORT.md` from the step results and the run log only. |
 
+## Code quality
+
+SonarQube Cloud analyses our code and tests (`src`, `bin`, `targets`, `test`); recorded runs and documents are not analysed (`.sonarcloud.properties`). Analysis was failing from about 17:51 on 17 Dec 2026, because recorded run files put the project over the plan's line limit.
+
 ## Safety
 
 - **Shell lock.** Every command, the Fixer included, runs in Omega's `LocalSandbox` with `confineShell: "required"` (macOS seatbelt). Writes outside the workspace are refused by the kernel. Tirion also gets its own data folders, and nothing else. Reads are not confined, apart from the credential stores Omega protects; that limit holds on macOS today.
