@@ -8,7 +8,7 @@ const root = new URL('../', import.meta.url);
 const load = async path => JSON.parse(await readFile(new URL(path, root), 'utf8'));
 const request = step => requestsForFlow({ steps: [{ method: 'POST', path: '/api/local', ...step }] }, {});
 
-test('all four declared Pronto cases reference a runnable starter request', async () => {
+test('starter Pronto cases reference a runnable starter request', async () => {
   const files = (await readdir(new URL('cases/pronto/', root))).filter(name => name.endsWith('.json'));
   const routes = [
     ['confirm-appointment', 'INTERNAL_API_SECRET', 'POST', '/api/email/confirm'],
@@ -35,6 +35,17 @@ test('all four declared Pronto cases reference a runnable starter request', asyn
       } else assert.equal(req.body, undefined);
       assert.ok(!JSON.stringify(flow).includes(value));
     }
+  }
+});
+
+test('both retry cases repeat the original confirmation exactly', async () => {
+  const original = await load('flows/pronto/confirm-appointment.json');
+  for (const fault of ['timeout', 'http500']) {
+    const c = await load(`cases/pronto/confirm-retry-after-${fault}.json`);
+    assert.equal(c.fault, fault);
+    assert.equal(c.dependency, 'api.telegram.org');
+    assert.equal(c.expect.noRepeatDeliveries, true);
+    assert.deepEqual((await load(c.flow)).steps, [...original.steps, ...original.steps]);
   }
 });
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { caseOptions, supervised, runCases } from '../src/bad-night/cases.mjs';
 
@@ -108,6 +108,16 @@ test('cases accepts a safe run id and existing limit flags', () => {
   const args = ['my-run', '--dir=cases/pronto', '--only=demo', '--max-minutes=0.5'];
   assert.deepEqual(caseOptions(args, {}), { dir: 'cases/pronto', only: 'demo', id: 'my-run', limits: { maxMinutes: 0.5 } });
   for (const invalid of ['../run', '--run-id=../run', '--max-minutes=NaN']) assert.throws(() => caseOptions(['--dir=cases/pronto', invalid], {}));
+});
+
+test('cases forwards the resolved CLI patch to harness setup', async t => {
+  const s = suite(t, { replies: [...good, ...good] });
+  const options = caseOptions(['--dir=cases/pronto', '--only=notify', '--patch=sample/fix.patch'], {});
+  const starts = [];
+  await s.execute({ ...options, openHarness(opts) { starts.push(opts.patchFile); return s.harness; } });
+  assert.deepEqual(starts, [resolve('sample/fix.patch')]);
+  for (const flags of [['--patch='], ['--patch=a', '--patch=b']])
+    assert.throws(() => caseOptions(['--dir=cases/pronto', ...flags], {}));
 });
 
 test('signals stop after cleanup, log interruption and release the sleep assertion', async t => {

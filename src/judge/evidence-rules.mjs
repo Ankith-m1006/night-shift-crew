@@ -101,7 +101,7 @@ function owedDeliveries(expected, receipts, failedHosts) {
 
 // Healthy and faulted runs start from comparable state. Only recovery reuses
 // the faulted database. Notes are diagnostics on the array, not findings.
-export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
+export function evaluate({ healthy: h, faulted: f, recovery, noRepeatDeliveries = false, fault = {} }) {
   const findings = [], notes = [];
   Object.defineProperty(findings, 'notes', { value: notes });
   const add = (ruleId, severity, claim, fields) => findings.push({ ruleId, severity, claim, evidence: quotes(fields) });
@@ -149,6 +149,23 @@ export function evaluate({ healthy: h, faulted: f, recovery, fault = {} }) {
       const once = groups(select(h), by);
       for (const [k, rows] of groups(select(obs), by)) if (rows.length > 1 && once.get(k)?.length === 1)
         add('R5','high','A logical write that occurred once when healthy was repeated.', { [`healthy.${field}`]: once.get(k), [`${name}.${field}`]: rows });
+    }
+  }
+  // A healthy two-request baseline may itself send twice. Compare accepted
+  // receipts across the retry boundary, not counts against that baseline.
+  if (noRepeatDeliveries) {
+    const delivered = new Set();
+    for (const [name, obs] of [['faulted', f], ['recovery', recovery]]) {
+      if (!obs) continue;
+      const receipts = obs.outsideCalls.fake;
+      let start = 0;
+      for (const end of [...obs.receiptOffsets, receipts.length]) {
+        const current = receipts.slice(start, end).filter(c => smtp(c) || write(c)).map(destination);
+        const repeated = current.filter(dest => delivered.has(dest));
+        if (repeated.length) add('R5','high','The retry repeated a previously delivered notification.', { [`${name}.repeatedDestinations`]: repeated });
+        for (const dest of current) delivered.add(dest);
+        start = end;
+      }
     }
   }
   if (recovery && baseline) {

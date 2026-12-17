@@ -167,6 +167,18 @@ test('same-destination sends to different fixture users cannot pay each other’
   assert.deepEqual(ids(2), ['R7']);
 });
 
+test('retry R5 detects accepted HTTP and SMTP repeats even if healthy also sent twice', () => {
+  const phase = fake => ({ response:[{complete:true,status:200,body:'ok'}], dbChanges:[], serverLog:{lines:[]}, outsideCalls:{fake,edge:[]}, receiptOffsets:[1] });
+  for (const receipt of [{ method:'POST', path:'/send' }, { channel:'smtp' }]) {
+    const first = { ...receipt, originalHost:'archive.invalid', fixtureRecipient:1, bodySha256:'a' };
+    const second = { ...first, bodySha256:'b' };
+    const run = retry => evaluate({ healthy:phase([first,second]), faulted:phase([first,...retry]), noRepeatDeliveries:true }).map(f => f.ruleId);
+    assert.deepEqual(run([second]), ['R5']);
+    assert.deepEqual(run([{ ...second, fixtureRecipient:2 }]), []);
+    assert.deepEqual(run([]), []);
+  }
+});
+
 test('R2 does not call an incomplete response a hang before the budget expires', () => {
   const healthy = { response: [{complete:true, status:200, body:'done'}], dbChanges: [], outsideCalls: { edge: [], fake: [] }, serverLog: { lines: [] }, elapsedMs:10 };
   const faulted = { ...healthy, flowTimeoutMs:100, elapsedMs:15, response:[{complete:false, error:'ECONNRESET', body:''}] };

@@ -76,9 +76,10 @@ export async function observe({ baseURL, requests, dbSnapshot, callLog, fakeServ
     input.on('data', listener);
     cleanup.push(() => { input.off('data', listener); push(decoder.end()); if (tail) serverLog.lines.push({ stream, line: tail }); });
   }
-  const response = [], start = performance.now();
+  const receiptOffsets = [], response = [], start = performance.now();
   try {
     for (const spec of requests) {
+      if (response.length) receiptOffsets.push((await lines(fakeServiceLog)).length - fakeStart.length);
       const remaining = flowTimeoutMs - (performance.now() - start);
       if (remaining <= 0) break;
       signal?.throwIfAborted();
@@ -98,7 +99,7 @@ export async function observe({ baseURL, requests, dbSnapshot, callLog, fakeServ
     if (!previous.has(row.callId)) calls.set(row.callId ?? Symbol(), row);
   }
   const observed = [...calls.values()];
-  return { response, elapsedMs, flowTimeoutMs, dbBefore, dbAfter, dbChanges: changes(dbBefore, dbAfter), serverLog,
+  return { response, receiptOffsets, elapsedMs, flowTimeoutMs, dbBefore, dbAfter, dbChanges: changes(dbBefore, dbAfter), serverLog,
     appliedFaults: observed.filter(row => row.faultApplied).map(row => [row.host, row.fault]),
     outsideCalls: { edge: observed, fake: fake.slice(fakeStart.length) } };
 }

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { parseLimits } from '../limit-flags.mjs';
@@ -59,7 +59,9 @@ async function attempt(c, h, signal, run) {
     run.checkpointGuard(`before recovery ${c.id}`);
     await h.setPlan(null);
     const recovered = await observePhase();
-    const findings = evaluate({ healthy, faulted, recovery: recovered, fault: { host: c.dependency, dummySecrets: h.dummySecrets, upstreamBody: ['http500', 'rate_limit'].includes(c.fault) ? syntheticReply(c.fault).body : undefined } });
+    const findings = evaluate({ healthy, faulted, recovery: recovered, noRepeatDeliveries: c.expect.noRepeatDeliveries, fault: { host: c.dependency, dummySecrets: h.dummySecrets, upstreamBody: ['http500', 'rate_limit'].includes(c.fault) ? syntheticReply(c.fault).body : undefined } });
+    if (c.expect.noRepeatDeliveries && (faulted.response.length !== flow.steps.length || faulted.response.some(r => !r.complete)))
+      findings.push(check('retry', 'faulted.statuses', statuses(faulted)));
     if (!faulted.appliedFaults.some(([host, fault]) => host === c.dependency && fault === c.fault))
       findings.push(check('dependency', 'faulted.appliedFaults', faulted.appliedFaults));
     if (c.expect.maxStatus !== undefined && faulted.response.some(r => r.status > c.expect.maxStatus)) findings.push(check('maxStatus', 'faulted.statuses', statuses(faulted)));
@@ -73,7 +75,7 @@ async function attempt(c, h, signal, run) {
 }
 const signature = a => JSON.stringify([a.result, a.findings?.map(f => f.ruleId).sort()]);
 
-export async function runCases({ cases, run, openHarness, report = () => {}, unattended = false, signal }) {
+export async function runCases({ cases, run, openHarness, patchFile, report = () => {}, unattended = false, signal }) {
   // Replay proofs are always fresh single passes. Only the cases CLI resumes/repeats.
   const results = new Map();
   if (unattended) for (const c of cases) {
@@ -95,7 +97,7 @@ export async function runCases({ cases, run, openHarness, report = () => {}, una
         if (completed(c.id) >= pass) continue;
         run.checkpointGuard(`before case ${c.id}`);
         const attempts = [];
-        try { harness ??= await openHarness({ runDir: run.dir, config: run.config, cases, signal }); }
+        try { harness ??= await openHarness({ runDir: run.dir, config: run.config, cases, signal, ...(patchFile && { patchFile }) }); }
         catch (err) {
           attempts.push({ evidence: {}, result: 'could not run', phase: 'setup',
             message: err.safeMessage ?? 'Harness setup failed (no sanitized diagnostic)',
@@ -126,16 +128,17 @@ export async function runCases({ cases, run, openHarness, report = () => {}, una
 }
 
 export function caseOptions(args, defaults) {
-  let dir, only, id;
+  let dir, only, id, patchFile;
   const flags = [];
   for (const arg of args) {
     if (arg.startsWith('--dir=') && !dir) dir = arg.slice(6);
     else if (/^--only=[a-z0-9][a-z0-9-]*$/.test(arg) && !only) only = arg.slice(7);
+    else if (/^--patch=.+$/.test(arg) && !patchFile) patchFile = resolve(arg.slice(8));
     else if (!id && /^(?:--run-id=)?[A-Za-z0-9][\w-]*$/.test(arg)) id = arg.replace(/^--run-id=/, '');
     else flags.push(arg);
   }
   if (!dir) throw Error('Expected --dir=<case directory>');
-  return { dir, only, id: id ?? `cases-${randomUUID()}`, limits: parseLimits(defaults, flags) };
+  return { dir, only, ...(patchFile && { patchFile }), id: id ?? `cases-${randomUUID()}`, limits: parseLimits(defaults, flags) };
 }
 
 export async function supervised(run, work, { events = process, platform = process.platform, launch = spawn } = {}) {
@@ -166,7 +169,7 @@ export async function supervised(run, work, { events = process, platform = proce
 
 export async function casesCommand(args) {
   const config = loadConfig();
-  const { dir, only, id, limits } = caseOptions(args, config.limits);
+  const { dir, only, id, limits, patchFile } = caseOptions(args, config.limits);
   const cases = loadCases(dir, only);
   const run = new Run(id, { ...config, limits });
   run.config = { ...config, limits: run.state.limits, target: run.state.target };
@@ -176,7 +179,7 @@ export async function casesCommand(args) {
   return supervised(run, async signal => {
     // Even an expired resume must release the previous runner's port.
     await cleanupStaleServers(run.dir);
-    return runCases({ cases, run, openHarness, unattended: true, signal,
+    return runCases({ cases, run, openHarness, patchFile, unattended: true, signal,
       report: row => console.log(`Pass ${row.pass} ${row.id}: ${row.result}`) });
   });
 }
