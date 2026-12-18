@@ -1,0 +1,116 @@
+{
+  "id": "scheduled-two-recipients-telegram-down",
+  "from": "runs/cases-471cd5de-9132-46f0-87c9-6a620bc8ee6a/cases/scheduled-two-recipients-telegram-down.json",
+  "basePatch": "runs/fix-f7830274-b4b4-4b83-b826-43fe80873d30/fix.patch",
+  "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+  "proof": {
+    "a": {
+      "pass": true,
+      "reason": "all discovered checks passed",
+      "checks": [
+        {
+          "id": "lint",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "test:unit",
+          "status": "succeeded",
+          "exitCode": 0
+        },
+        {
+          "id": "tsc",
+          "status": "succeeded",
+          "exitCode": 0
+        }
+      ]
+    },
+    "b": {
+      "pass": true,
+      "reason": "new assertions failed on original",
+      "tests": [
+        "tests/unit/cron-notify-owner-whatsapp.spec.ts"
+      ],
+      "failedAssertions": [
+        1
+      ]
+    },
+    "c": {
+      "pass": true,
+      "reason": "new tests passed on fixed code",
+      "tests": [
+        "tests/unit/cron-notify-owner-whatsapp.spec.ts"
+      ],
+      "passedAssertions": [
+        1
+      ]
+    },
+    "d": {
+      "pass": false,
+      "reason": "Input does not confirm the same application findings twice.",
+      "faults": [
+        {
+          "fault": "http500",
+          "pass": false,
+          "reason": "No comparison recorded"
+        },
+        {
+          "fault": "timeout",
+          "pass": false,
+          "reason": "No comparison recorded"
+        },
+        {
+          "fault": "reset",
+          "pass": false,
+          "reason": "No comparison recorded"
+        },
+        {
+          "fault": "refused",
+          "pass": false,
+          "reason": "No comparison recorded"
+        },
+        {
+          "fault": "slow",
+          "pass": false,
+          "reason": "No comparison recorded"
+        },
+        {
+          "fault": "bad_json",
+          "pass": false,
+          "reason": "No comparison recorded"
+        },
+        {
+          "fault": "empty_body",
+          "pass": false,
+          "reason": "No comparison recorded"
+        },
+        {
+          "fault": "rate_limit",
+          "pass": false,
+          "reason": "No comparison recorded"
+        }
+      ]
+    },
+    "e": {
+      "pass": false,
+      "reason": "Input does not confirm the same application findings twice."
+    }
+  },
+  "verdict": "not proven",
+  "note": "A Telegram 500 could leave the owner unnotified even when their WhatsApp number was configured. The cron now uses owner WhatsApp when Telegram fails and Viber cannot deliver. Client deliveries continue, and the failed Telegram delivery remains retryable.\n\nThe new regression test failed before the fix and now confirms that both recipients receive WhatsApp messages during the outage and only Telegram is retried after recovery. All 53 unit tests and the TypeScript check passed. Changes are uncommitted.",
+  "replayCode": {
+    "original": {
+      "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+      "patch": "private/base.patch"
+    },
+    "fixed": {
+      "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188",
+      "patch": "fix.patch"
+    }
+  }
+}

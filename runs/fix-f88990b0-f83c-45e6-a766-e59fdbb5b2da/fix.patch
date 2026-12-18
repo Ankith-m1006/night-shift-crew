@@ -1,0 +1,536 @@
+diff --git a/app/api/cron/notify/route.ts b/app/api/cron/notify/route.ts
+index ad0e805..32624c5 100644
+--- a/app/api/cron/notify/route.ts
++++ b/app/api/cron/notify/route.ts
+@@ -75,15 +75,57 @@ export async function GET(req: NextRequest) {
+   const results: string[] = []
+   const debug: Record<string, unknown> = { now: now.toISOString() }
+ 
+-  // ── helper: dedup через notification_log ────────────────────────────────────
+-  async function logged(businessId: string, refId: string, type: string): Promise<boolean> {
+-    const { error } = await supabase.from('notification_log').insert({
+-      business_id: businessId,
+-      ref_id: refId,
+-      type,
+-      channel: 'email',
+-    })
+-    return !error
++  let failures = 0
++
++  function event(businessId: string, refId: string, type: string) {
++    let delivered = false
++    let failed = false
++    return {
++      async send<Args extends unknown[]>(channel: string, sender: (...args: Args) => Promise<boolean | { error?: string }>, ...args: Args) {
++        const key = { business_id: businessId, ref_id: refId, type, channel }
++        // Claim this destination, not the entire event: overlapping runs must not both send it.
++        const { error } = await supabase.from('notification_log').insert(key)
++        if (error?.code === '23505') return true
++        if (!error) {
++          try {
++            const result = await sender(...args)
++            if (result === true || (typeof result === 'object' && result.error === undefined)) {
++              delivered = true
++              return true
++            }
++          } catch {
++            // A rejected send is retryable just like a provider's negative acknowledgement.
++          }
++          const { error: releaseError } = await supabase.from('notification_log').delete()
++            .eq('business_id', businessId).eq('ref_id', refId).eq('type', type).eq('channel', channel)
++          if (releaseError) console.error('[cron/notify] could not release delivery claim')
++        }
++        failed = true
++        failures++
++        return false
++      },
++      finish(resultId = refId) {
++        if (delivered && !failed) results.push(`${type}:${resultId}`)
++      },
++    }
++  }
++
++  async function notifyOwner(delivery: ReturnType<typeof event>, biz: {
++    telegram_bot_token: string | null; telegram_chat_id: string | null
++    viber_bot_token: string | null; viber_chat_id: string | null; owner_whatsapp: string | null
++  }, telegramText: string, plainText: string, waCredentials: Parameters<typeof sendWhatsAppMessage>[2],
++  alwaysSendViber = false) {
++    let telegramFailed = false
++    if (biz.telegram_bot_token && biz.telegram_chat_id) {
++      telegramFailed = !await delivery.send('telegram_owner', sendTelegramMessage,
++        biz.telegram_bot_token, biz.telegram_chat_id, telegramText)
++    }
++    if ((alwaysSendViber || telegramFailed) && biz.viber_bot_token && biz.viber_chat_id) {
++      if (await delivery.send('viber_owner', sendViberMessage, biz.viber_bot_token, biz.viber_chat_id, plainText)) return
++    }
++    if (telegramFailed && biz.owner_whatsapp) {
++      await delivery.send('whatsapp_owner', sendWhatsAppMessage, biz.owner_whatsapp, plainText, waCredentials)
++    }
+   }
+ 
+   // ── 1. 24h reminders ────────────────────────────────────────────────────────
+@@ -105,7 +147,7 @@ export async function GET(req: NextRequest) {
+     // This prevents burning a notification_log entry for a booking that can never
+     // be delivered — which would permanently block retries once contact info is added.
+     if (!client?.telegram_id && !client?.email && !client?.viber_user_id && !client?.whatsapp_number) continue
+-    if (!await logged(a.business_id, a.id, 'reminder_24h')) continue
++    const delivery = event(a.business_id, a.id, 'reminder_24h')
+ 
+     const { data: biz } = await supabase
+       .from('businesses')
+@@ -123,38 +165,34 @@ export async function GET(req: NextRequest) {
+ 
+     // Telegram → клиенту (владельцу reminder не нужен — он уже получил уведомление при создании записи)
+     if (biz?.telegram_bot_token && client?.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, client.telegram_id,
++      await delivery.send('telegram', sendTelegramMessage, biz.telegram_bot_token, client.telegram_id,
+         tgTplReminderClient({ clientName: client.name, serviceName: service?.name ?? '—', date, time, businessName: biz.name, address: biz.address ?? undefined })
+       )
+     }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && client?.viber_user_id) {
+-      await sendViberMessage(biz.viber_bot_token, client.viber_user_id,
++      await delivery.send('viber', sendViberMessage, biz.viber_bot_token, client.viber_user_id,
+         viberTplReminderClient({ clientName: client.name, serviceName: service?.name ?? '—', date, time, businessName: biz.name, address: biz.address ?? undefined })
+       )
+     }
+     // WhatsApp → клиенту
+     if (client?.whatsapp_number) {
+-      await sendWhatsAppMessage(client.whatsapp_number,
++      await delivery.send('whatsapp', sendWhatsAppMessage, client.whatsapp_number,
+         waTplReminder({ clientName: client.name, serviceName: service?.name ?? '—', date, time, businessName: biz?.name ?? '' }),
+         waCredentials
+       )
+     }
+     // Email → клиенту
+     if (client?.email) {
+-      try {
+-        await sendReminder({
+-          to: client.email, clientName: client.name,
+-          businessName: biz?.name ?? '', serviceName: service?.name ?? '—',
+-          date, time,
+-          employeeName: employee?.name ?? undefined,
+-          address: biz?.address ?? undefined,
+-        })
+-      } catch (err) {
+-        console.error('[cron/notify] sendReminder 24h error:', err)
+-      }
++      await delivery.send('email', sendReminder, {
++        to: client.email, clientName: client.name,
++        businessName: biz?.name ?? '', serviceName: service?.name ?? '—',
++        date, time,
++        employeeName: employee?.name ?? undefined,
++        address: biz?.address ?? undefined,
++      })
+     }
+-    results.push(`reminder_24h:${a.id}`)
++    delivery.finish()
+   }
+ 
+   // ── 2. 1h reminders ─────────────────────────────────────────────────────────
+@@ -176,7 +214,7 @@ export async function GET(req: NextRequest) {
+     // This prevents burning a notification_log entry for a booking that can never
+     // be delivered — which would permanently block retries once contact info is added.
+     if (!client?.telegram_id && !client?.email && !client?.viber_user_id && !client?.whatsapp_number) continue
+-    if (!await logged(a.business_id, a.id, 'reminder_1h')) continue
++    const delivery = event(a.business_id, a.id, 'reminder_1h')
+ 
+     const { data: biz } = await supabase
+       .from('businesses')
+@@ -194,39 +232,35 @@ export async function GET(req: NextRequest) {
+ 
+     // Telegram → клиенту (владельцу reminder не нужен — он уже получил уведомление при создании записи)
+     if (biz?.telegram_bot_token && client?.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, client.telegram_id,
++      await delivery.send('telegram', sendTelegramMessage, biz.telegram_bot_token, client.telegram_id,
+         tgTplReminderClient({ clientName: client.name, serviceName: service?.name ?? '—', date, time, businessName: biz.name, address: biz.address ?? undefined, isOneHour: true })
+       )
+     }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && client?.viber_user_id) {
+-      await sendViberMessage(biz.viber_bot_token, client.viber_user_id,
++      await delivery.send('viber', sendViberMessage, biz.viber_bot_token, client.viber_user_id,
+         viberTplReminderClient({ clientName: client.name, serviceName: service?.name ?? '—', date, time, businessName: biz.name, address: biz.address ?? undefined, isOneHour: true })
+       )
+     }
+     // WhatsApp → клиенту
+     if (client?.whatsapp_number) {
+-      await sendWhatsAppMessage(client.whatsapp_number,
++      await delivery.send('whatsapp', sendWhatsAppMessage, client.whatsapp_number,
+         waTplReminder({ clientName: client.name, serviceName: service?.name ?? '—', date, time, businessName: biz?.name ?? '', isOneHour: true }),
+         waCredentials
+       )
+     }
+     // Email → клиенту
+     if (client?.email) {
+-      try {
+-        await sendReminder({
+-          to: client.email, clientName: client.name,
+-          businessName: biz?.name ?? '', serviceName: service?.name ?? '—',
+-          date, time,
+-          employeeName: employee?.name ?? undefined,
+-          address: biz?.address ?? undefined,
+-          isOneHour: true,
+-        })
+-      } catch (err) {
+-        console.error('[cron/notify] sendReminder 1h error:', err)
+-      }
++      await delivery.send('email', sendReminder, {
++        to: client.email, clientName: client.name,
++        businessName: biz?.name ?? '', serviceName: service?.name ?? '—',
++        date, time,
++        employeeName: employee?.name ?? undefined,
++        address: biz?.address ?? undefined,
++        isOneHour: true,
++      })
+     }
+-    results.push(`reminder_1h:${a.id}`)
++    delivery.finish()
+   }
+ 
+   // ── 3. Thank-you ─────────────────────────────────────────────────────────────
+@@ -242,11 +276,11 @@ export async function GET(req: NextRequest) {
+   debug.thankyou = { count: completed?.length ?? 0, error: errTy?.message ?? null }
+ 
+   for (const a of completed ?? []) {
+-    if (!await logged(a.business_id, a.id, 'thankyou')) continue
++    const delivery = event(a.business_id, a.id, 'thankyou')
+ 
+     const { data: biz } = await supabase
+       .from('businesses')
+-      .select('name, slug, telegram_bot_token, telegram_chat_id, viber_bot_token, viber_chat_id, meta_whatsapp_phone_number_id, meta_whatsapp_access_token')
++      .select('name, slug, owner_whatsapp, telegram_bot_token, telegram_chat_id, viber_bot_token, viber_chat_id, meta_whatsapp_phone_number_id, meta_whatsapp_access_token')
+       .eq('id', a.business_id).single()
+ 
+     const client  = a.clients  as unknown as { name: string; email: string | null; whatsapp_number: string | null; viber_user_id: string | null; telegram_id: string | null } | null
+@@ -257,46 +291,39 @@ export async function GET(req: NextRequest) {
+       : undefined
+ 
+     // Telegram → владельцу
+-    if (biz?.telegram_bot_token && biz?.telegram_chat_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, biz.telegram_chat_id,
+-        tplThankYou({ clientName: client?.name ?? 'Walk-in', serviceName: service?.name ?? '—' })
+-      )
++    if (biz) {
++      const details = { clientName: client?.name ?? 'Walk-in', serviceName: service?.name ?? '—' }
++      await notifyOwner(delivery, biz, tplThankYou(details), viberTplThankYou(details), waCredentials, true)
+     }
+     // Telegram → клиенту
+     if (biz?.telegram_bot_token && client?.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, client.telegram_id,
++      await delivery.send('telegram', sendTelegramMessage, biz.telegram_bot_token, client.telegram_id,
+         tgTplThankYouClient({ clientName: client.name, serviceName: service?.name ?? '—', businessName: biz.name, bookingUrl })
+       )
+     }
+-    // Viber → владельцу
+-    if (biz?.viber_bot_token && biz?.viber_chat_id) {
+-      await sendViberMessage(biz.viber_bot_token, biz.viber_chat_id,
+-        viberTplThankYou({ clientName: client?.name ?? 'Walk-in', serviceName: service?.name ?? '—' })
+-      )
+-    }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && client?.viber_user_id) {
+-      await sendViberMessage(biz.viber_bot_token, client.viber_user_id,
++      await delivery.send('viber', sendViberMessage, biz.viber_bot_token, client.viber_user_id,
+         viberTplThankYouClient({ clientName: client.name, serviceName: service?.name ?? '—', businessName: biz.name, bookingUrl })
+       )
+     }
+     // WhatsApp → клиенту
+     if (client?.whatsapp_number) {
+-      await sendWhatsAppMessage(client.whatsapp_number,
++      await delivery.send('whatsapp', sendWhatsAppMessage, client.whatsapp_number,
+         waTplThankYou({ clientName: client.name, serviceName: service?.name ?? '—', businessName: biz?.name ?? '', bookingUrl }),
+         waCredentials
+       )
+     }
+     // Email → клиенту
+     if (client?.email) {
+-      await sendThankYou({
++      await delivery.send('email', sendThankYou, {
+         to: client.email, clientName: client.name,
+         businessName: biz?.name ?? '',
+         serviceName: service?.name ?? '—',
+         bookingUrl,
+       })
+     }
+-    results.push(`thankyou:${a.id}`)
++    delivery.finish()
+   }
+ 
+   // ── 4. Re-activation ─────────────────────────────────────────────────────────
+@@ -317,48 +344,45 @@ export async function GET(req: NextRequest) {
+ 
+   for (const c of dormant ?? []) {
+     if (!c.email && !c.whatsapp_number && !c.viber_user_id && !c.telegram_id) continue
+-    if (!await logged(c.business_id, c.id, 'reactivation')) continue
++    const delivery = event(c.business_id, c.id, 'reactivation')
+ 
+-    const { data: biz } = await supabase.from('businesses').select('name, slug, telegram_bot_token, telegram_chat_id, viber_bot_token, meta_whatsapp_phone_number_id, meta_whatsapp_access_token').eq('id', c.business_id).single()
++    const { data: biz } = await supabase.from('businesses').select('name, slug, owner_whatsapp, telegram_bot_token, telegram_chat_id, viber_bot_token, viber_chat_id, meta_whatsapp_phone_number_id, meta_whatsapp_access_token').eq('id', c.business_id).single()
+     const bookingUrl = biz?.slug ? `${APP_URL}/book/${biz.slug}` : undefined
+     const waCredentials = biz?.meta_whatsapp_phone_number_id && biz?.meta_whatsapp_access_token
+       ? { phoneNumberId: biz.meta_whatsapp_phone_number_id, accessToken: biz.meta_whatsapp_access_token }
+       : undefined
+ 
+     // Telegram → владельцу
+-    if (biz?.telegram_bot_token && biz?.telegram_chat_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, biz.telegram_chat_id,
+-        tgTplReactivation({ clientName: c.name })
+-      )
+-    }
++    if (biz) await notifyOwner(delivery, biz, tgTplReactivation({ clientName: c.name }),
++      `Reactivation reminder: ${c.name} last visited 30 days ago.`, waCredentials)
+     // Telegram → клиенту
+     if (biz?.telegram_bot_token && c.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, c.telegram_id,
++      await delivery.send('telegram', sendTelegramMessage, biz.telegram_bot_token, c.telegram_id,
+         tgTplReactivationClient({ clientName: c.name, businessName: biz.name, bookingUrl })
+       )
+     }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && c.viber_user_id) {
+-      await sendViberMessage(biz.viber_bot_token, c.viber_user_id,
++      await delivery.send('viber', sendViberMessage, biz.viber_bot_token, c.viber_user_id,
+         viberTplReactivation({ clientName: c.name, businessName: biz.name, bookingUrl })
+       )
+     }
+     // WhatsApp → клиенту
+     if (c.whatsapp_number) {
+-      await sendWhatsAppMessage(c.whatsapp_number,
++      await delivery.send('whatsapp', sendWhatsAppMessage, c.whatsapp_number,
+         waTplReactivation({ clientName: c.name, businessName: biz?.name ?? '', bookingUrl }),
+         waCredentials
+       )
+     }
+     // Email → клиенту
+     if (c.email) {
+-      await sendReactivation({
++      await delivery.send('email', sendReactivation, {
+         to: c.email, clientName: c.name,
+         businessName: biz?.name ?? '',
+         bookingUrl,
+       })
+     }
+-    results.push(`reactivation:${c.id}`)
++    delivery.finish()
+   }
+ 
+   // ── 5. Birthday ───────────────────────────────────────────────────────────────
+@@ -377,49 +401,47 @@ export async function GET(req: NextRequest) {
+   for (const c of bdays ?? []) {
+     if (!c.email && !c.whatsapp_number && !c.viber_user_id && !c.telegram_id) continue
+     const year = now.getFullYear()
+-    if (!await logged(c.business_id, `${c.id}_bday_${year}`, 'birthday')) continue
++    const delivery = event(c.business_id, `${c.id}_bday_${year}`, 'birthday')
+ 
+-    const { data: biz } = await supabase.from('businesses').select('name, slug, telegram_bot_token, telegram_chat_id, viber_bot_token, meta_whatsapp_phone_number_id, meta_whatsapp_access_token').eq('id', c.business_id).single()
++    const { data: biz } = await supabase.from('businesses').select('name, slug, owner_whatsapp, telegram_bot_token, telegram_chat_id, viber_bot_token, viber_chat_id, meta_whatsapp_phone_number_id, meta_whatsapp_access_token').eq('id', c.business_id).single()
+     const bookingUrl = biz?.slug ? `${APP_URL}/book/${biz.slug}` : undefined
+     const waCredentials = biz?.meta_whatsapp_phone_number_id && biz?.meta_whatsapp_access_token
+       ? { phoneNumberId: biz.meta_whatsapp_phone_number_id, accessToken: biz.meta_whatsapp_access_token }
+       : undefined
+ 
+     // Telegram → владельцу
+-    if (biz?.telegram_bot_token && biz?.telegram_chat_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, biz.telegram_chat_id,
+-        tgTplBirthday({ clientName: c.name })
+-      )
+-    }
++    if (biz) await notifyOwner(delivery, biz, tgTplBirthday({ clientName: c.name }),
++      `Birthday reminder: today is ${c.name}'s birthday.`, waCredentials)
+     // Telegram → клиенту
+     if (biz?.telegram_bot_token && c.telegram_id) {
+-      await sendTelegramMessage(biz.telegram_bot_token, c.telegram_id,
++      await delivery.send('telegram', sendTelegramMessage, biz.telegram_bot_token, c.telegram_id,
+         tgTplBirthdayClient({ clientName: c.name, businessName: biz.name, bookingUrl })
+       )
+     }
+     // Viber → клиенту
+     if (biz?.viber_bot_token && c.viber_user_id) {
+-      await sendViberMessage(biz.viber_bot_token, c.viber_user_id,
++      await delivery.send('viber', sendViberMessage, biz.viber_bot_token, c.viber_user_id,
+         viberTplBirthday({ clientName: c.name, businessName: biz.name, bookingUrl })
+       )
+     }
+     // WhatsApp → клиенту
+     if (c.whatsapp_number) {
+-      await sendWhatsAppMessage(c.whatsapp_number,
++      await delivery.send('whatsapp', sendWhatsAppMessage, c.whatsapp_number,
+         waTplBirthday({ clientName: c.name, businessName: biz?.name ?? '', bookingUrl }),
+         waCredentials
+       )
+     }
+     // Email → клиенту
+     if (c.email) {
+-      await sendBirthday({
++      await delivery.send('email', sendBirthday, {
+         to: c.email, clientName: c.name,
+         businessName: biz?.name ?? '',
+         bookingUrl,
+       })
+     }
+-    results.push(`birthday:${c.id}`)
++    delivery.finish(c.id)
+   }
+ 
+-  return NextResponse.json({ ok: true, sent: results.length, results, debug })
++  return NextResponse.json({ ok: failures === 0, sent: results.length, results, debug },
++    { status: failures ? 503 : 200 })
+ }
+diff --git a/lib/telegram.ts b/lib/telegram.ts
+index c90a6ab..f069339 100644
+--- a/lib/telegram.ts
++++ b/lib/telegram.ts
+@@ -60,7 +60,7 @@ export async function sendTelegramMessage(
+       }),
+     })
+     const json = await res.json()
+-    if (!json.ok) {
++    if (!res.ok || !json.ok) {
+       console.error('[telegram] sendMessage error:', json.description)
+       return false
+     }
+diff --git a/tests/unit/cron-notify-owner-recovery.spec.ts b/tests/unit/cron-notify-owner-recovery.spec.ts
+new file mode 100644
+index 0000000..1dd5ae9
+--- /dev/null
++++ b/tests/unit/cron-notify-owner-recovery.spec.ts
+@@ -0,0 +1,41 @@
++import { NextRequest } from 'next/server'
++import { afterEach, expect, it, vi } from 'vitest'
++import { GET } from '@/app/api/cron/notify/route'
++import { makeFakeSupabase, type FakeSupabase } from './helpers/fake-supabase'
++
++let db: FakeSupabase
++vi.mock('@supabase/supabase-js', () => ({ createClient: () => db }))
++afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers() })
++
++it.each(['birthday', 'reactivation'])('reaches both %s recipients while Telegram is down', async type => {
++  vi.useFakeTimers()
++  vi.setSystemTime(new Date(2026, 5, 15, 12))
++  vi.stubEnv('CRON_SECRET', 'test')
++  db = makeFakeSupabase({ tables: {
++    businesses: [{ id: 'biz', name: 'Salon', telegram_bot_token: 'tg', telegram_chat_id: 'owner',
++      viber_bot_token: 'vb', viber_chat_id: 'owner-vb' }],
++    clients: [{ id: 'client', business_id: 'biz', name: 'Alex', telegram_id: 'client', viber_user_id: 'client-vb',
++      ...(type === 'birthday' ? { birthday: '1990-06-15' } : { last_visit_at: new Date(2026, 4, 16, 12).toISOString() }) }],
++  } })
++  let fault = true
++  const deliveries: string[] = []
++  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
++    const { host, pathname } = new URL(url)
++    const { chat_id, receiver } = JSON.parse(String(init.body))
++    if (host === 'api.telegram.org' && fault) return new Response(null, { status: 500 })
++    deliveries.push(`${init.method} ${host}${pathname} ${receiver ?? chat_id}`)
++    return Response.json({ ok: true, status: 0 })
++  })
++  const run = () => GET(new NextRequest('http://localhost/api/cron/notify', { headers: { authorization: 'Bearer test' } }))
++  const failed = await run()
++  expect(deliveries.sort()).toEqual(['POST chatapi.viber.com/pa/send_message client-vb', 'POST chatapi.viber.com/pa/send_message owner-vb'])
++  expect(await failed.json()).toMatchObject({ ok: false, sent: 0 })
++  expect(db._tables.notification_log.map(row => row.channel).sort()).toEqual(['viber', 'viber_owner'])
++
++  fault = false
++  deliveries.length = 0
++  const recovered = await run()
++  expect(recovered.status).toBe(200)
++  expect(await recovered.json()).toMatchObject({ ok: true, sent: 1 })
++  expect(deliveries.sort()).toEqual(['POST api.telegram.org/bottg/sendMessage client', 'POST api.telegram.org/bottg/sendMessage owner'])
++})
+diff --git a/tests/unit/cron-notify-owner-whatsapp.spec.ts b/tests/unit/cron-notify-owner-whatsapp.spec.ts
+new file mode 100644
+index 0000000..d4b6c40
+--- /dev/null
++++ b/tests/unit/cron-notify-owner-whatsapp.spec.ts
+@@ -0,0 +1,37 @@
++import { NextRequest } from 'next/server'
++import { afterEach, expect, it, vi } from 'vitest'
++import { GET } from '@/app/api/cron/notify/route'
++import { makeFakeSupabase, type FakeSupabase } from './helpers/fake-supabase'
++
++let db: FakeSupabase
++vi.mock('@supabase/supabase-js', () => ({ createClient: () => db }))
++afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
++
++it('delivers a thank-you owner alert without Viber and retries only Telegram after recovery', async () => {
++  vi.stubEnv('CRON_SECRET', 'test')
++  db = makeFakeSupabase({ tables: {
++    businesses: [{ id: 'biz', name: 'Salon', telegram_bot_token: 'tg', telegram_chat_id: 'owner',
++      owner_whatsapp: '+12025550100', meta_whatsapp_phone_number_id: 'sender', meta_whatsapp_access_token: 'test' }],
++    appointments: [{ id: 'appt', business_id: 'biz', status: 'completed', ends_at: new Date().toISOString(),
++      clients: { name: 'Alex', whatsapp_number: '+12025550101' } }],
++  } })
++  let fault = true
++  const delivered: string[] = []
++  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
++    const { host, pathname } = new URL(url)
++    if (host === 'api.telegram.org' && fault) return new Response(null, { status: 500 })
++    const { to, chat_id } = JSON.parse(String(init.body))
++    delivered.push(`${init.method} ${host}${pathname} ${to ?? chat_id}`)
++    return Response.json({ ok: true })
++  })
++  const run = () => GET(new NextRequest('http://localhost/api/cron/notify', { headers: { authorization: 'Bearer test' } }))
++  expect((await run()).status).toBe(503)
++  expect(delivered.sort()).toEqual(['POST graph.facebook.com/v20.0/sender/messages 12025550100',
++    'POST graph.facebook.com/v20.0/sender/messages 12025550101'])
++  expect(db._tables.notification_log.map(row => row.channel).sort()).toEqual(['whatsapp', 'whatsapp_owner'])
++
++  fault = false
++  delivered.length = 0
++  expect(await (await run()).json()).toMatchObject({ ok: true, sent: 1 })
++  expect(delivered).toEqual(['POST api.telegram.org/bottg/sendMessage owner'])
++})
+diff --git a/tests/unit/cron-notify-recovery.spec.ts b/tests/unit/cron-notify-recovery.spec.ts
+new file mode 100644
+index 0000000..3f4da2d
+--- /dev/null
++++ b/tests/unit/cron-notify-recovery.spec.ts
+@@ -0,0 +1,48 @@
++import { afterEach, expect, it, vi } from 'vitest'
++import { makeFakeSupabase, type FakeSupabase } from './helpers/fake-supabase'
++import { GET } from '@/app/api/cron/notify/route'
++
++let db: FakeSupabase
++vi.mock('@supabase/supabase-js', () => ({ createClient: () => db }))
++afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
++
++it('continues reminders after Telegram fails and retries only outstanding deliveries', async () => {
++  vi.stubEnv('CRON_SECRET', 'test')
++  const ids = ['first', 'second']
++  db = makeFakeSupabase({ tables: {
++    businesses: [{ id: 'biz', name: 'Salon', telegram_bot_token: 'test', viber_bot_token: 'test' }],
++    appointments: ids.map(id => ({ id, business_id: 'biz', status: 'confirmed',
++      starts_at: new Date(Date.now() + 24 * 3600_000).toISOString(),
++      clients: { name: id, telegram_id: id, viber_user_id: id },
++    })),
++  } })
++  let fault = true
++  const deliveries: string[] = []
++  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
++    const body = JSON.parse(String(init.body))
++    expect(init.method).toBe('POST')
++    if (new URL(url).hostname === 'api.telegram.org') {
++      deliveries.push(`telegram:${body.chat_id}`)
++      return Response.json({ ok: !fault }, { status: fault ? 500 : 200 })
++    }
++    expect(body.receiver).toBeDefined()
++    deliveries.push(`viber:${body.receiver}`)
++    return Response.json({ status: 0 })
++  })
++  const run = () => GET(new Request('http://localhost/api/cron/notify', { headers: { authorization: 'Bearer test' } }) as never)
++  const failed = await run()
++  expect(failed.status).toBeGreaterThanOrEqual(500)
++  expect(await failed.json()).toMatchObject({ ok: false, sent: 0, results: [] })
++  expect(deliveries.sort()).toEqual(['telegram:first', 'telegram:second', 'viber:first', 'viber:second'])
++
++  deliveries.length = 0
++  fault = false
++  const recovered = await run()
++  expect(recovered.status).toBe(200)
++  expect(await recovered.json()).toMatchObject({ ok: true, sent: 2 })
++  expect(deliveries.sort()).toEqual(['telegram:first', 'telegram:second'])
++
++  deliveries.length = 0
++  expect(await (await run()).json()).toMatchObject({ ok: true, sent: 0 })
++  expect(deliveries).toEqual([])
++})
