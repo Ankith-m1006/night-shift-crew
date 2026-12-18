@@ -1,0 +1,6 @@
+Small Judge fix. Do NOT commit; Claude Code commits. Do not run real fixes or rejudges.
+`bad-night fix` and `rejudge` reject input evidence with "Input does not confirm the same application findings twice" when the two attempts fire the same rules but the findings' quoted text differs (for example, delivery-expectation findings quote receipt lists or timestamps that vary between attempts). Example: runs/cases-471cd5de-9132-46f0-87c9-6a620bc8ee6a (both attempts: R6, everyRecipientDuringFault, otherDestinationsDuringFault).
+1. Compare findings by a stable identity: the rule id (R1 to R9, or the expectation name) plus its kind or code if the finding has one. Never by the claim sentence or by quoted evidence. Use the same identity wherever findings are compared: confirming the input, reproducing on the original in part d, and "new findings" on the fixed code.
+2. Keep the two meanings apart where a rule has more than one (for example, R2 deadline vs incomplete response), so different problems never match.
+3. Tests with stubs: two attempts with the same rules and different quoted lists are accepted; a different rule set is rejected; an R2 deadline does not match an R2 incomplete response if the code tells them apart.
+Run the tests that work inside your sandbox (skip test/isolation.test.mjs). Do not touch README.md or runs/.
