@@ -1,16 +1,22 @@
-# Next step (paused 18 Dec 2026, 00:59 IST)
+# Next step (18 Dec 2026, 16:20 IST)
 
-Paused at Ankith's request when the Mac was closed for the night. Continue only when Ankith opens the Mac and says to go on.
+Ankith approved the 6.5-hour salon night for tonight (18 Dec, Bengaluru). START ONLY after Ankith confirms in the coordinating chain that the Mac is on AC power, the lid is open and the internet is stable. Do not change power settings.
 
-State at pause:
-- Head cf9eaf3, pushed. SonarQube gate passed on cf9eaf3. 119 tests pass.
-- Nothing half done; no uncommitted code.
-- Brief spend: $12.71 of the $15 Ankith approved. Stop and report at $14.50; keep about $0.50 for a final Sonar fix.
-- Stopped cleanly by Claude Code: the Pronto dev server (port 3000), the local Supabase stack (data kept in Docker volumes) and the Colima VM. The second instance's Supabase project has not been started yet.
+## Start (one command, from the night-shift-crew folder)
 
-Morning, in order:
-1. Start the services: `colima start`, then `supabase start` in ~/night-shift-smoke/pronto (no new download), then check health.
-2. One Fixer round on the failure response (about $0.40, general expectations only, keep whatever comes out). Base: runs/fix-f7830274 (reminder fix, not proven; http500 still answers "sent":0).
-3. A short labelled paired test: `salon --pair --scenario=scenarios/pronto/salon-rehearsal.json --tick-seconds=N --patch=<fix.patch> --patch-status="NOT PROVEN"`. No model cost. This is the first live run of the second instance.
-4. The 45-minute rehearsal at real 15-minute ticks on both instances, with resource use (memory, CPU, disk) reported for sizing a 6.5 h night.
-5. Report to the coordinating session. No overnight run without Ankith's separate yes.
+```sh
+cd ~/night-shift-crew && (colima status >/dev/null 2>&1 || colima start --cpu 4 --memory 6 --disk 40) && (cd ~/night-shift-smoke/pronto && supabase status >/dev/null 2>&1 || supabase start) && nohup node bin/bad-night.mjs salon --pair --scenario=scenarios/pronto/salon-night.json --patch=runs/fix-f88990b0-f83c-45e6-a766-e59fdbb5b2da/fix.patch --patch-status="NOT PROVEN (rejudge-36f687dc)" > /tmp/salon-night.out 2>&1 &
+```
+
+- 6.5 h of real 15-minute ticks (27 ticks), 15 clients, 5 outages. The original app and fix-f88990b0 run side by side.
+- The report title names the patch and "NOT PROVEN (rejudge-36f687dc)".
+- The runner starts its own caffeinate. nohup keeps it running if the terminal window closes.
+- No model calls, so no spend.
+
+## Resume (after a crash, sleep or network gap)
+
+Get the run id from the first line of /tmp/salon-night.out, then run the same command with that run id appended. Missed ticks are logged as gaps with their length, and orphaned servers are cleaned up (tested in runs/salon-ff69790d).
+
+## State
+- Head after 42e266e. Gate green on 26190ca. Spend: $13.88 of $15.
+- fix-f88990b0: not proven (rejudge-36f687dc). Under http500 the failure response still says "sent":0 while messages went out (R6).
