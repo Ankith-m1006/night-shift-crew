@@ -9,6 +9,7 @@ import { syntheticReply } from '../edge/node-http.mjs';
 import { CREW_ROOT, Run, LimitReached, StopRequested, loadConfig, readJson, writeJsonAtomic } from '../run.mjs';
 import { evaluate, successfulFlow } from '../judge/evidence-rules.mjs';
 import { deliveryExpectations, deliveryFindings } from './delivery-expectations.mjs';
+import { findingIds } from './finding-identity.mjs';
 import { caseEvidence } from './case-evidence.mjs';
 
 const rules = 'no findings from evidence-rules R1 to R9';
@@ -79,7 +80,7 @@ async function attempt(c, h, signal, run) {
     return { evidence, result: 'could not run', phase, message: h.redact(String(error?.message ?? error)).slice(0, 512) };
   }
 }
-const signature = a => JSON.stringify([a.result, a.findings?.map(f => f.ruleId).sort(compareStrings)]);
+const signature = a => JSON.stringify([a.result, findingIds(a)]);
 
 export async function runCases({ cases, run, openHarness, patchFile, report = () => {}, unattended = false, alwaysRepeat = false, signal }) {
   // Replay proofs are always fresh single passes. Only the cases CLI resumes/repeats.

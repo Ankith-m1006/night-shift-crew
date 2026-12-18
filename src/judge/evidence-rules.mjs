@@ -138,14 +138,14 @@ function owedDeliveries(expected, receipts, failedHosts) {
 export function evaluate({ healthy: h, faulted: f, recovery, noRepeatDeliveries = false, fault = {} }) {
   const findings = [], notes = [];
   Object.defineProperty(findings, 'notes', { value: notes });
-  const add = (ruleId, severity, claim, fields) => findings.push({ ruleId, severity, claim, evidence: quotes(fields) });
+  const add = (ruleId, severity, claim, fields, code) => findings.push({ ruleId, ...(code && { code }), severity, claim, evidence: quotes(fields) });
   const hr = h.response.at(-1), fr = f.response.at(-1);
   const baseline = successfulFlow(h);
   const claimed = baseline && f.response.length === h.response.length && successfulFlow(f);
   const crash = f.serverLog.lines.find(x => /\b(uncaught(?:exception| exception)|unhandled(?:promiserejection|rejection| rejection| promise rejection))\b/i.test(x.line));
   if (f.serverLog.alive === false || crash) add('R1','high','The process died or logged an unhandled failure.', crash ? { 'faulted.serverLog.lines': crash } : { 'faulted.serverLog.alive': false });
   if (h.response.length && h.response.every(r => r.complete) && h.elapsedMs < f.flowTimeoutMs / 2 && f.elapsedMs > f.flowTimeoutMs)
-    add('R2','high','The flow exceeded its deadline.', { 'healthy.elapsedMs': h.elapsedMs, 'faulted.elapsedMs': f.elapsedMs, 'faulted.flowTimeoutMs': f.flowTimeoutMs, 'faulted.response': f.response });
+    add('R2','high','The flow exceeded its deadline.', { 'healthy.elapsedMs': h.elapsedMs, 'faulted.elapsedMs': f.elapsedMs, 'faulted.flowTimeoutMs': f.flowTimeoutMs, 'faulted.response': f.response }, 'deadline');
 
   const target = fault.host ?? fault.match?.host;
   const failedCalls = f.outsideCalls.edge.filter(failed);
@@ -171,7 +171,7 @@ export function evaluate({ healthy: h, faulted: f, recovery, noRepeatDeliveries 
     const n = actual.get(k)?.length ?? 0; missing ||= n < rows.length; shared ||= n > 0;
   }
   const dbProof = { 'healthy.dbChanges': h.dbChanges, 'faulted.dbChanges': f.dbChanges };
-  if (claimed && ok(fr.status) && missing) add('R4','high','The successful response is missing a baseline database write.', { ...dbProof, 'faulted.response': fr });
+  if (claimed && ok(fr.status) && missing) add('R4','high','The successful response is missing a baseline database write.', { ...dbProof, 'faulted.response': fr }, 'faulted-write');
   const pending = writes(f).some(d => d.states.some(s => /^(pending|failed)$/i.test(s)));
   const admitted = f.response.some(admitsPartialDelivery);
   const marked = writes(f).filter(d => d.states.some(s => /^(sent|confirmed)$/i.test(s)));
@@ -198,7 +198,7 @@ export function evaluate({ healthy: h, faulted: f, recovery, noRepeatDeliveries 
     for (const [select, by, field] of [[added, d => JSON.stringify([d.table,d.contentHash]), 'dbChanges'], [received, c => JSON.stringify([key(c),c.bodySha256]), 'outsideCalls.fake']]) {
       const once = groups(select(h), by);
       for (const [k, rows] of groups(select(obs), by)) if (rows.length > 1 && once.get(k)?.length === 1)
-        add('R5','high','A logical write that occurred once when healthy was repeated.', { [`healthy.${field}`]: once.get(k), [`${name}.${field}`]: rows });
+        add('R5','high','A logical write that occurred once when healthy was repeated.', { [`healthy.${field}`]: once.get(k), [`${name}.${field}`]: rows }, 'repeated-write');
     }
   }
   // A healthy two-request baseline may itself send twice. Compare accepted
@@ -212,7 +212,7 @@ export function evaluate({ healthy: h, faulted: f, recovery, noRepeatDeliveries 
       for (const end of [...obs.receiptOffsets, receipts.length]) {
         const current = receipts.slice(start, end).filter(c => smtp(c) || write(c)).map(destination);
         const repeated = current.filter(dest => delivered.has(dest));
-        if (repeated.length) add('R5','high','The retry repeated a previously delivered notification.', { [`${name}.repeatedDestinations`]: repeated });
+        if (repeated.length) add('R5','high','The retry repeated a previously delivered notification.', { [`${name}.repeatedDestinations`]: repeated }, 'repeated-delivery');
         for (const dest of current) delivered.add(dest);
         start = end;
       }
@@ -227,7 +227,7 @@ export function evaluate({ healthy: h, faulted: f, recovery, noRepeatDeliveries 
     const responseProof = { 'recovery.response': recovery.response };
     const rowProof = { ...dbProof, 'recovery.dbChanges': recovery.dbChanges };
     if (missingRows && recovery.response.length === h.response.length && successfulFlow(recovery) && ok(recovery.response.at(-1).status))
-      add('R4','high','Recovery claimed success with a baseline database write still outstanding.', { ...rowProof, ...responseProof });
+      add('R4','high','Recovery claimed success with a baseline database write still outstanding.', { ...rowProof, ...responseProof }, 'recovery-write');
     const pending = recovery.response.some(r => r.complete && !r.truncated && admits(r.body, /\b(pending|retry)\b/i));
     if (!pending && (missingRows || owedSends.length)) add('R7','medium','Baseline work was still outstanding after recovery.', {
       ...responseProof, ...(missingRows ? rowProof : {}), ...(owedSends.length ? {

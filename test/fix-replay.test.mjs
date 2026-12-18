@@ -101,6 +101,32 @@ test('a new finding on a non-evidence fault fails d', async t => {
   assert.equal(d.pass, false);
   assert.match(d.reason, /New findings during slow: .*maxStatus/);
 });
+test('delivery findings reproduce despite different claims and quoted recipients', async t => {
+  const receipt = { host: 'working.invalid', method: 'POST', path: '/send', fixtureRecipient: 1 };
+  const { inputs } = setup(t, {
+    healthy: host => ({ edge: [{ host, faultApplied: false }], fake: [{ host }, receipt] }),
+    deliveries: (_, fixed) => fixed ? [receipt] : [],
+  });
+  const expect = { otherDestinationsDuringFault: true, everyRecipientDuringFault: true };
+  inputs.caseDef = { ...def, expect };
+  inputs.evidence.expect = expect;
+  inputs.evidence.attempts = [1, 2].map(id => ({ ...bad, findings: Object.keys(expect).map(ruleId => ({
+    ruleId, claim: `Missing [${id}]`, evidence: { 'healthy.recipients': `[${id}]` },
+  })) }));
+  const { d } = await replayProof(inputs);
+  assert.ok(d.pass, d.reason);
+});
+test('different rules or R2 variants reject input before starting a replay', async t => {
+  for (const [first, second] of [
+    [{ ruleId: 'R1' }, { ruleId: 'R2' }],
+    ...['kind', 'code'].map(key => ['deadline', 'incomplete-response'].map(value => ({ ruleId: 'R2', [key]: value }))),
+  ]) {
+    const { inputs, starts } = setup(t);
+    inputs.evidence.attempts = [first, second].map(f => ({ ...bad, findings: [f] }));
+    assert.match((await replayProof(inputs)).d.reason, /does not confirm the same application findings/);
+    assert.equal(starts.length, 0);
+  }
+});
 test('infrastructure findings cannot qualify a replay', async t => {
   const { inputs, starts } = setup(t);
   inputs.evidence.attempts = [0,1].map(() => ({ ...bad, findings: [{ ruleId: 'observation' }] }));

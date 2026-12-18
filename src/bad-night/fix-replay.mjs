@@ -2,12 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute } from 'node:path';
 import { LimitReached, StopRequested } from '../run.mjs';
 import { compareStrings } from '../util/order.mjs';
+import { findingIds, isApplicationFinding } from './finding-identity.mjs';
 import { faults, runCases } from './cases.mjs';
 
 const fail = reason => ({ pass: false, reason });
 const pass = reason => ({ pass: true, reason });
-const ruleIds = attempt => (attempt.findings ?? []).map(f => f.ruleId).sort(compareStrings);
-const findings = attempt => (attempt.findings ?? []).map(f => JSON.stringify([f.ruleId, f.claim])).sort(compareStrings);
 const twice = row => row?.attempts?.length === 2;
 
 // Order is not part of the flow contract: compare multisets, retaining retries,
@@ -52,7 +51,7 @@ function covers(original, fixed) {
 }
 
 function compareFault(c, original, fixed, expected) {
-  const summary = row => row.attempts.map(a => ({ result: a.result, findings: findings(a),
+  const summary = row => row.attempts.map(a => ({ result: a.result, findings: findingIds(a),
     applied: a.evidence?.faulted?.edge?.some(call => call.host === c.dependency && call.faultApplied && call.fault === c.fault) === true,
     deliveries: Array.isArray(a.evidence?.faulted?.fake) ? destinations(a.evidence.faulted.fake) : null }));
   const before = summary(original), after = summary(fixed);
@@ -78,9 +77,9 @@ export async function replayProof({ ctx, caseDef, evidence, source, deps, patchF
   if (![source, deps, patchFile, ...(basePatch === undefined ? [] : [basePatch])].every(p => typeof p === 'string' && isAbsolute(p))) return reject('Replay requires absolute source, dependency and patch paths.');
   if (!twice(evidence) || evidence.result !== 'not as expected' ||
       !['id', 'flow', 'dependency', 'fault', 'expect'].every(k => isDeepStrictEqual(caseDef[k], evidence[k]))) return reject('Input is not a confirmed result for this case definition.');
-  const expected = findings(evidence.attempts[0]);
-  if (!expected.length || !ruleIds(evidence.attempts[0]).every(id => /^R[1-9]$|^(maxStatus|recovery)$/.test(id)) ||
-      !evidence.attempts.every(a => a.result === 'not as expected' && isDeepStrictEqual(findings(a), expected))) return reject('Input does not confirm the same application findings twice.');
+  const expected = findingIds(evidence.attempts[0]);
+  if (!expected.length || !evidence.attempts[0].findings.every(isApplicationFinding) ||
+      !evidence.attempts.every(a => a.result === 'not as expected' && isDeepStrictEqual(findingIds(a), expected))) return reject('Input does not confirm the same application findings twice.');
 
   openHarness ??= (await import('./pronto-cases.mjs')).openHarness;
   const cases = faults.map(fault => fault === caseDef.fault ? caseDef : { ...caseDef, id: `${caseDef.id}-${fault}`, fault });
