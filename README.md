@@ -54,6 +54,23 @@ The two committed run reports, `runs/20261217-090618/REPORT.md` ($0.35) and `run
 - **Unexplained, seen on both versions:** an occasional delay of about 5 s before the first email send. A 15 s stall seen once (`runs/rejudge-04f90e95`) was **not reproduced** in 18 passes on each version (`runs/cases-0bce3231`, `runs/cases-bf2a869a`); it is not fixed, just not seen again.
 - **Message text:** the fixes do not change message arguments. Hashes of message bodies differ between versions, likely because each run seeds its due time relative to its own start; bodies are not stored, so this is not confirmed.
 
+## Salon night (19–20 Dec 2026, real 15-minute ticks)
+
+`runs/salon-351afa70-ab5b-417e-b84a-30e40c922c1b`: 6.5 hours, 21:18 to 03:48 IST. All 26 ticks ran on schedule with no missed ticks, and the run log is intact (82 hash-chained entries). The original Pronto and a patched copy ran side by side, each against its own local database, with the same five outages of fake services (`scenarios/pronto/salon-night.json`). 15 clients were each owed one 24-hour reminder on 4 channels, 60 deliveries per version. The model spend was $0.
+
+| | Original | Patched (`fix-f88990b0`, **not proven**) |
+| --- | --- | --- |
+| Delivered by the end of the night | 50 of 60 | 58 of 60 |
+| Lost in the Telegram http500 outage | client-2, client-3 Telegram | none (delivered when Telegram recovered) |
+| Lost in the WhatsApp timeout outage | client-5, client-6 WhatsApp **and** email | client-5, client-6 WhatsApp (email delivered on the next tick) |
+| Lost in the Viber refused outage | client-7, client-8 Viber | none |
+| Lost in the SMTP reset outage | client-10, client-11 email | none |
+| Telegram slow outage | no loss | no loss |
+| Reply to the reminder job during an outage | 200 (says nothing failed) | 503, except during the WhatsApp timeout |
+| Duplicates | none (every receipt count is 1) | none |
+
+During the WhatsApp timeout, neither version's reminder job returned an HTTP status (recorded as `null`). Both versions lost the WhatsApp reminders owed in that window. The patch is still **not proven** (`runs/rejudge-36f687dc`: under http500 its reply does not name or count what failed, R6); this night does not change that verdict. At the end of the night each instance used about 130 to 230 MB of memory and 87 to 111 MB of disk. The full per-delivery table is `runs/salon-351afa70-ab5b-417e-b84a-30e40c922c1b/SALON-REPORT.md`.
+
 ## How the first resilience cases were chosen (17 Dec 2026)
 
 - **Flows**: brief 009 (written by Claude Code) gave a general rule: pick the two entry points from Scout's static map that reach the most distinct outside hosts. Tirion applied it and picked `app/api/email/confirm` and `app/api/cron/notify` (`docs/flows.md`).

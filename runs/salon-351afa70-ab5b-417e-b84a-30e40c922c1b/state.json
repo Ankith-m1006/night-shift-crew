@@ -1,0 +1,112 @@
+{
+  "salon": {
+    "scenario": {
+      "id": "salon-night",
+      "flow": "flows/pronto/scheduled-notifications.json",
+      "durationMinutes": 390,
+      "tickMinutes": 15,
+      "description": "Two reminders per outage (both at minute 180 for Viber); healthy reminders at minutes 15, 105, 210, 285 and 375.",
+      "fixture": {
+        "dueRecipients": 15,
+        "dueMinutes": [
+          15,
+          45,
+          75,
+          105,
+          120,
+          135,
+          180,
+          180,
+          210,
+          240,
+          255,
+          285,
+          300,
+          315,
+          375
+        ]
+      },
+      "outages": [
+        {
+          "id": "telegram-down",
+          "dependency": "api.telegram.org",
+          "fault": "http500",
+          "startMinute": 45,
+          "endMinute": 90
+        },
+        {
+          "id": "whatsapp-timeout",
+          "dependency": "graph.facebook.com",
+          "fault": "timeout",
+          "startMinute": 120,
+          "endMinute": 150
+        },
+        {
+          "id": "viber-refused",
+          "dependency": "chatapi.viber.com",
+          "fault": "refused",
+          "startMinute": 180,
+          "endMinute": 195
+        },
+        {
+          "id": "email-reset",
+          "dependency": "smtp.night-shift.test",
+          "fault": "reset",
+          "startMinute": 240,
+          "endMinute": 260
+        },
+        {
+          "id": "telegram-slow",
+          "dependency": "api.telegram.org",
+          "fault": "slow",
+          "startMinute": 300,
+          "endMinute": 330
+        }
+      ]
+    },
+    "flow": {
+      "id": "scheduled-notifications",
+      "description": "Scheduler requests the regular notification pass.",
+      "steps": [
+        {
+          "method": "GET",
+          "path": "/api/cron/notify",
+          "headers": {},
+          "auth": "service:CRON_SECRET"
+        }
+      ]
+    },
+    "tickMs": 900000,
+    "tickSeconds": null,
+    "shortened": false,
+    "patchHash": "43d3869538d088599b8a7d5051b562226b0b83ca8bb4b58b4cec87d928280cdd",
+    "pair": true,
+    "patchPath": "runs/fix-f88990b0-f83c-45e6-a766-e59fdbb5b2da/fix.patch",
+    "patchStatus": "NOT PROVEN (rejudge-36f687dc)"
+  },
+  "runId": "salon-351afa70-ab5b-417e-b84a-30e40c922c1b",
+  "startedAt": "2026-12-19T15:48:32.746Z",
+  "deadline": "2026-12-19T22:18:32.746Z",
+  "limits": {
+    "maxMinutes": 390,
+    "maxUsd": 1.5,
+    "maxModelRuns": 3,
+    "breakerMaxTries": 40,
+    "faultKinds": [
+      "timeout",
+      "http500",
+      "refused",
+      "bad_json",
+      "rate_limit",
+      "slow"
+    ],
+    "confirmRuns": 2,
+    "flowTimeoutMs": 15000,
+    "slowFraction": 0.5
+  },
+  "target": {
+    "name": "pronto",
+    "repo": "https://github.com/SGrappelli/pronto.git",
+    "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188"
+  }
+}
