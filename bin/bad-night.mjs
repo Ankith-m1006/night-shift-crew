@@ -29,6 +29,14 @@ if (process.argv.length === 3 && process.argv[2] === 'stop') {
     console.log(result.verdict);
     if (result.verdict !== 'fixed and proven') process.exitCode = 1;
   } catch { console.error('Fix run failed: check the case ID, evidence path and pinned target.'); process.exitCode = 1; }
+} else if (process.argv.length === 4 && process.argv[2] === 'morning') {
+  try {
+    const { morningCommand } = await import('../src/bad-night/morning.mjs');
+    console.log(morningCommand(process.argv[3]));
+  } catch (error) {
+    console.error(`Morning report failed: ${error.message}`);
+    process.exitCode = 1;
+  }
 } else if (process.argv[2] === 'salon') {
   try {
     const { salonCommand } = await import('../src/bad-night/salon.mjs');

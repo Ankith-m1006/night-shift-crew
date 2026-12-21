@@ -1,0 +1,73 @@
+{
+  "salon": {
+    "scenario": {
+      "id": "salon-rehearsal",
+      "description": "Short rehearsal: Telegram is down for the reminders at minutes 0 and 15, then healthy for both reminders at minute 30.",
+      "flow": "flows/pronto/scheduled-notifications.json",
+      "durationMinutes": 45,
+      "tickMinutes": 15,
+      "fixture": {
+        "dueRecipients": 4,
+        "dueMinutes": [
+          0,
+          15,
+          30,
+          30
+        ]
+      },
+      "outages": [
+        {
+          "id": "telegram-down",
+          "dependency": "api.telegram.org",
+          "fault": "http500",
+          "startMinute": 0,
+          "endMinute": 30
+        }
+      ]
+    },
+    "flow": {
+      "id": "scheduled-notifications",
+      "description": "Scheduler requests the regular notification pass.",
+      "steps": [
+        {
+          "method": "GET",
+          "path": "/api/cron/notify",
+          "headers": {},
+          "auth": "service:CRON_SECRET"
+        }
+      ]
+    },
+    "tickMs": 30000,
+    "tickSeconds": 30,
+    "shortened": true,
+    "patchHash": "43d3869538d088599b8a7d5051b562226b0b83ca8bb4b58b4cec87d928280cdd",
+    "pair": true,
+    "patchPath": "runs/fix-f88990b0-f83c-45e6-a766-e59fdbb5b2da/fix.patch",
+    "patchStatus": "NOT PROVEN (rejudge-36f687dc)"
+  },
+  "runId": "salon-3c3897e1-3605-4a01-bb8c-0bb7983d7b0b",
+  "startedAt": "2026-12-21T09:04:31.001Z",
+  "deadline": "2026-12-21T09:06:01.001Z",
+  "limits": {
+    "maxMinutes": 1.5,
+    "maxUsd": 1.5,
+    "maxModelRuns": 3,
+    "breakerMaxTries": 40,
+    "faultKinds": [
+      "timeout",
+      "http500",
+      "refused",
+      "bad_json",
+      "rate_limit",
+      "slow"
+    ],
+    "confirmRuns": 2,
+    "flowTimeoutMs": 15000,
+    "slowFraction": 0.5
+  },
+  "target": {
+    "name": "pronto",
+    "repo": "https://github.com/SGrappelli/pronto.git",
+    "commit": "78ae2ba4a673e2f4ff965ca4d65b78d6a5489188"
+  }
+}

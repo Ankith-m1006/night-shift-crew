@@ -1,8 +1,27 @@
-# night-shift-crew
+# Bad Night (night-shift-crew)
 
-An overnight crew for a web app. **Bad Night** leaves the app's code alone and breaks the world around it: while the app runs normally on this machine, one outside service (faked locally) fails, hangs or returns bad data. The crew checks whether the app told the truth, recovered and kept its data right. A coding agent then fixes what is found, and the evidence is kept for a person to check in the morning.
+**Apps don't only break when their code is wrong. They break when Telegram, WhatsApp or the mail server has a bad night.** Bad Night is an overnight crew that tests exactly that, without touching the app's code.
 
-The five-step table below describes the first prototype (mutation testing), which is now kept only as a self-test of the pipeline.
+While the app runs normally on this machine (a local copy, made-up data, fake services), the crew makes one outside service fail, hang or return bad data, on a written schedule. It checks three things: did the app tell the truth, did it recover, and was every message that was owed actually delivered? Tirion fixes what is found in a throwaway copy, and the Judge replays the same failure to prove the fix. Nothing is called fixed until the replay and SonarQube agree. In the morning a person reads a short report.
+
+Built for the WeMakeDevs **Night Shift** hackathon (17 to 23 Dec 2026) with **Tirion** (Sonar) and **Omega** (Future AGI). Target app: [Pronto](https://github.com/SGrappelli/pronto), an open-source salon booking app that sends reminders by Telegram, WhatsApp, Viber and email.
+
+## The crew at night
+
+1. **Scout** maps the app's outside calls (128 call sites, 12 hosts, 33 entry points).
+2. **Breaker** fails one service at a time at the network edge: timeout, HTTP 500, connection refused or reset, bad JSON, empty body, rate limit, slow replies. The app's code is never edited.
+3. **Evidence rules R1 to R9** (written before any run) decide what counts as wrong: a hang past 15 s, `{"sent": true}` when a send failed, a lost or doubled message, no recovery.
+4. **Fixer** = Tirion, headless, in Omega's kernel-locked sandbox. It gets the evidence, not the answer.
+5. **Judge** trusts nothing the Fixer says. It replays every fault kind on the original and the fixed app, compares deliveries, and asks SonarQube for its quality gate.
+6. **Morning report**: `node bin/bad-night.mjs morning <run-id>` writes `MORNING-REPORT.md`. Example: `runs/salon-351afa70-ab5b-417e-b84a-30e40c922c1b/MORNING-REPORT.md`.
+
+**Proof it ran on its own:** the salon night of 19 to 20 Dec ran 6.5 hours, 21:18 to 03:48 IST, 26 real 15-minute ticks, untouched, with a hash-chained log (`runs/salon-351afa70-.../log.jsonl`). The original app delivered 50 of 60 reminders; the patched app 58 of 60. Details below.
+
+**Pull the plug:** kill the process mid-run, start the same command with the run id, and it resumes from Omega's last checkpoint; finished steps are not repeated and missed ticks are logged as gaps. Recorded on 21 Dec 2026 in `runs/salon-3c3897e1-3605-4a01-bb8c-0bb7983d7b0b` (SHORTENED TICKS, rehearsal scenario): `kill -9` after 2 ticks, 25 s down, restarted with the same id; ticks 0 and 1 were not repeated, the tick due while it was down is logged as `tick.missed` (gap 20 s), and `verify-log` reports the log intact (13 entries). The run's time limit is fixed at creation, so a restart cannot extend the night.
+
+## History: the first prototype (mutation testing)
+
+The first prototype changed small operators in the app's code and asked Tirion to repair them. We dropped that approach on 17 Dec, because mutation-testing tools already exist and real outages come from outside services. The table below describes that prototype, which is now kept only as a self-test of the pipeline.
 
 | Step | Who | What it does |
 |---|---|---|
@@ -46,7 +65,7 @@ The two committed run reports, `runs/20261217-090618/REPORT.md` ($0.35) and `run
 
 ## Results so far (17 Dec 2026, all on a local copy with fake services)
 
-- **Confirmation hang** (Telegram does not answer): no response within 15 s, confirmed. Tirion's fix `runs/fix-46c2b01d` is **fixed and proven** (a to e) against fresh evidence (`runs/replay-7e4b7ef8`).
+- **Confirmation hang** (Telegram does not answer): no response within 15 s, confirmed. Re-run on 21 Dec 2026 on the original app: 15 of 15 passes not as expected (R2 deadline: healthy 0.8 s, Telegram hanging: no answer within 15 s; recovers when Telegram is back), `runs/cases-bae84485-d096-4444-a0f3-b30e8dce86c7`, stopped with `bad-night stop`. Tirion's fix `runs/fix-46c2b01d` is **fixed and proven** (a to e) against fresh evidence (`runs/replay-7e4b7ef8`).
 - **Duplicate messages on retry** (in the original code): a repeated confirmation request resends Viber and WhatsApp. Stacked fix `runs/fix-2912694c` removes the duplicates but is **not proven**: R6 and part e fire. The proposed rule changes are held so they are not made after seeing the result.
 - **Lost reminder** (the scheduled job claims before it sends): fix `runs/fix-63bb15d9` passed a to e and the retry cases, but is **not finished**; the stricter Judge says not proven (`runs/rejudge-f2f0cf7e`). A second fix, `runs/fix-17876fe8`, is also **not proven** (`runs/rejudge-bc7b516b`). It is "as expected" under 2 of 8 fault kinds (timeout and refused), and no worse than the original under 4 more (reset, bad_json, empty_body and rate_limit; there the original is not as expected either). Under http500 its failure response does not say what was delivered (R6). Under slow it sends one by one and runs past the 15 s budget for two recipients. Part of the slow result was a harness bug, fixed in brief 024. During a Telegram http500 it holds back the same client's Viber and WhatsApp until Telegram recovers, where the original sent them (`runs/cases-e2d66ba7`). Our rules missed this because they do not compare delivery with the original's.
 - **False success**: the original confirmation answers `{"sent": true}` while its Telegram send failed (R3).
@@ -113,6 +132,7 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 012b Seed conflict between sessions fixed; replay-only command | `docs/build-log/012b-replay-only.prompt.md` | Tirion |
 | 013 Hardening: per-case reseed, resume, signals and port cleanup, DB timeouts, keep-awake, multi-pass; fallback-aware rules; neutral fake replies | `docs/build-log/013-hardening.prompt.md` | Tirion |
 | 028 Judge compares findings by rule identity (rule id plus kind), not by quoted text | `docs/build-log/028-judge-stable-findings.prompt.md` | Tirion |
+| 029 Morning report: `bad-night morning <run-id>` writes a one-screen `MORNING-REPORT.md` from the run's own files (scores, outage losses, proof status copied exactly, log check). Run on gpt-6-luna: on 21 Dec the ChatGPT account refused gpt-6.2-astra (attempt 1 kept in the build log) | `docs/build-log/029-morning-report.prompt.md` | Tirion |
 | 027 Second isolated instance: the same night on the original and a patched app side by side, two ledgers, one combined report naming the patch and its proof status; resource use logged per tick | `docs/build-log/027-second-instance.prompt.md` | Tirion |
 | 026 SonarQube sort fix; salon night with 15 clients (2+ due in every outage, 5 in healthy hours); a labelled 45-minute rehearsal scenario | `docs/build-log/026-sonar-and-richer-scenario.prompt.md` | Tirion |
 | 025 Salon night: real 15-minute ticks, predefined outage schedule, owed/delivered ledger, resumable with missed ticks logged | `docs/build-log/025-salon-night.prompt.md` | Tirion |
