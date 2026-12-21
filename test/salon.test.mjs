@@ -2,7 +2,8 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RunLog, verifyLog } from '../src/runlog.mjs';
@@ -87,6 +88,7 @@ test('CLI persists and reuses the short-test interval and patch without a live r
   const root = mkdtempSync(join(tmpdir(),'salon-cli-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   for (const path of ['bin','src','scenarios','flows','crew.config.json']) cpSync(new URL(`../${path}`,import.meta.url),join(root,path),{recursive:true});
+  symlinkSync(fileURLToPath(new URL('../node_modules',import.meta.url)),join(root,'node_modules')); // the salon now imports Omega
   writeFileSync(join(root,'src/bad-night/pronto-cases.mjs'),`import {writeFileSync} from 'node:fs';
     export function openHarness({runDir}) {
       writeFileSync(runDir+'/STOP','stop');

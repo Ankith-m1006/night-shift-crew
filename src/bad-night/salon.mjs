@@ -43,7 +43,7 @@ export function salonOptions(args) {
 
 // The append-only start record reserves a slot BEFORE issuing its request. Never replay
 // a request of unknown outcome. Reconcile its durable receipts on the next invocation.
-export async function runSalon({ run, openHarness, signal, now = Date.now, sleep = ms => wait(ms, undefined, {signal}) }) {
+export async function runSalon({ run, openHarness, signal, now = Date.now, sleep = ms => wait(ms, undefined, {signal}), untilSlot, harnessCache = new Map() }) {
   const { scenario, flow, tickMs, shortened, patchHash } = run.state.salon;
   const startedAt = Date.parse(run.state.startedAt), minuteMs = tickMs / scenario.tickMinutes;
   const end = startedAt + scenario.durationMinutes * minuteMs, slots = Math.ceil(scenario.durationMinutes / scenario.tickMinutes);
@@ -103,12 +103,21 @@ export async function runSalon({ run, openHarness, signal, now = Date.now, sleep
     signal?.throwIfAborted();
     if (existsSync(run.path('STOP')) || existsSync(join(CREW_ROOT,'STOP'))) throw new StopRequested('Salon stop file present');
   }
+  let early = false;
   try {
-    run.log.append('salon.open', { tickMs, shortened });
-    for (const side of sides) side.harness = await openHarness({ runDir:run.dir, config:run.config, cases:scenario.outages, signal, salon:{startedAt,fixture}, instance:side.instance,
-      ...(patchHash && side.instance !== 'original' && {patchFile:run.path('private','salon.patch')}) });
+    let opened = false;
+    for (const side of sides) {
+      if (harnessCache.has(side.instance)) side.harness = harnessCache.get(side.instance);
+      else {
+        opened = true;
+        side.harness = await openHarness({ runDir:run.dir, config:run.config, cases:scenario.outages, signal, salon:{startedAt,fixture}, instance:side.instance,
+          ...(patchHash && side.instance !== 'original' && {patchFile:run.path('private','salon.patch')}) });
+        harnessCache.set(side.instance, side.harness);
+      }
+    }
+    if (opened) run.log.append('salon.open', { tickMs, shortened });
     recoverAttempt(await each(reconcile));
-    if (pair && now() < end) {
+    if (opened && pair && now() < end) {
       guard();
       await each(({harness}) => harness.ready());
     }
@@ -125,6 +134,7 @@ export async function runSalon({ run, openHarness, signal, now = Date.now, sleep
         }
         continue;
       }
+      if (untilSlot !== undefined && next >= untilSlot) { early = true; return {done:false}; }
       align = false;
       if (at >= end) break;
       const delay = Math.min(end, due) - at;
@@ -170,9 +180,10 @@ export async function runSalon({ run, openHarness, signal, now = Date.now, sleep
     if (signal?.aborted) throw signal.reason;
     throw error;
   } finally {
-    try { report(); } finally { await each(({harness}) => harness?.close()); }
+    try { report(); } finally { if (!early) await each(({harness}) => harness?.close()); }
   }
   run.log.append('salon.finished',{ticks:slots});
+  return {done:true};
 }
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -205,5 +216,6 @@ export async function salonCommand(args) {
   run.config = {...config,limits:run.state.limits,target:run.state.target};
   console.log(`Run: ${id}${run.state.salon.shortened ? `\n${SHORTENED_LABEL}` : ''}`);
   const { openHarness } = await import('./pronto-cases.mjs');
-  return supervised(run, signal => runSalon({run,openHarness,signal}));
+  const { runSalonWorkflow } = await import('./salon-workflow.mjs');
+  return supervised(run, signal => runSalonWorkflow({run,openHarness,signal}));
 }

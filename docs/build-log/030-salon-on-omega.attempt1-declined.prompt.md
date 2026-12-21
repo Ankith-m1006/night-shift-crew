@@ -1,0 +1,12 @@
+Salon night on Omega's workflow runtime. Do NOT commit; Claude Code commits. Do not run real salon nights (only the tests and the short check below), make no model calls from the new code, and do not touch README.md or anything under runs/.
+
+Today `bad-night salon` (src/bad-night/salon.mjs, runSalon) resumes after a crash from its own state.json and log. Make the night run as an Omega workflow, the same way src/workflow.mjs runs the step pipeline, so Omega's checkpoints drive the restart:
+
+1. Build the workflow with `defineWorkflow` from @future-agi/omega-core: inputStep, then one toolStep per tick slot (`tick-0` ... `tick-<slots-1>`, slots from the scenario as today), then `close` (finish the night, write SALON-REPORT.md and log `salon.finished`), then outputStep. Run it with `AgentWorkflowRunner` + `OmegaRuntime`; register the tools in a `ToolRegistry`.
+2. On every `workflow.checkpointed` event write `runs/<id>/checkpoint.json` atomically and log `workflow.checkpoint` (superstep, next node ids), exactly as src/workflow.mjs does.
+3. Restart with the same run id: if checkpoint.json exists, log `workflow.resumed` and call `runner.resume(...)` with the saved checkpoint. Finished tick steps must not run again.
+4. Keep every guarantee runSalon has today, by reusing its code rather than rewriting it: a tick step waits until its slot is due; if its slot already passed while the crew was down, it logs `tick.missed` (same fields as today) and returns without sending; never drain a backlog; an attempt with a `tick.started` but no `tick.finished` is reconciled from receipts, never re-sent; the stop file and the abort signal still stop the night; the run's time limit stays fixed at creation. The harness is opened once per process (open it lazily in the first step that needs it after a start or a resume) and closed at the end.
+5. Ledgers, tick files, SALON-REPORT.md and the pair mode (original vs patched) stay exactly as they are; `bad-night morning` must still work on the result.
+
+Tests (stub harness, fake clock, short ticks, no network): a 4-tick night runs to the end and logs a checkpoint after each tick; a night interrupted (abort) after tick 1 and resumed with the same id logs `workflow.resumed`, does not re-run ticks 0 and 1, logs the slot that passed while it was down as `tick.missed`, and finishes; an interrupted `tick.started` is reconciled, not re-sent; existing salon tests still pass.
+Then run all tests that work inside your sandbox (skip test/isolation.test.mjs) and print the results.

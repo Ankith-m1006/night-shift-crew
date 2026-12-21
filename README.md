@@ -17,7 +17,7 @@ Built for the WeMakeDevs **Night Shift** hackathon (17 to 23 Dec 2026) with **Ti
 
 **Proof it ran on its own:** the salon night of 19 to 20 Dec ran 6.5 hours, 21:18 to 03:48 IST, 26 real 15-minute ticks, untouched, with a hash-chained log (`runs/salon-351afa70-.../log.jsonl`). The original app delivered 50 of 60 reminders; the patched app 58 of 60. Details below.
 
-**Pull the plug:** kill the process mid-run, start the same command with the run id, and it resumes from the run's saved state (`runs/<id>/state.json`) and its hash-chained log; finished ticks are not repeated and missed ticks are logged as gaps. Recorded on 21 Dec 2026 in `runs/salon-3c3897e1-3605-4a01-bb8c-0bb7983d7b0b` (SHORTENED TICKS, rehearsal scenario): `kill -9` after 2 ticks, 25 s down, restarted with the same id; ticks 0 and 1 were not repeated, the tick due while it was down is logged as `tick.missed` (gap 20 s), and `verify-log` reports the log intact (13 entries). The run's time limit is fixed at creation, so a restart cannot extend the night.
+**Pull the plug:** the salon night runs as an Omega workflow (`src/bad-night/salon-workflow.mjs`): one step per tick, then `close`, with an Omega checkpoint after every step (`runs/<id>/checkpoint.json`). Kill the process mid-run, start the same command with the run id, and Omega resumes from its last checkpoint; finished ticks are not run again, and a tick whose time passed while the crew was down is logged as a gap. Recorded on 21 Dec 2026 in `runs/salon-af889b85-18a4-4e1e-a400-5042b3a3414e` (SHORTENED TICKS, rehearsal scenario, real Pronto on this Mac): `kill -9` after ticks 0 and 1, 25 s down, restarted with the same id; the log shows `workflow.resumed` from superstep 2, ticks 0 and 1 ran once each, tick 2 is `tick.missed` (gap 20 s), and `verify-log` reports the log intact (22 entries). The run's time limit is fixed at creation, so a restart cannot extend the night. (The 6.5-hour night of 19 to 20 Dec ran before this change and resumed from its own state file; an earlier plug test, `runs/salon-3c3897e1-...`, also predates it.)
 
 ## How Tirion, SonarQube and Omega work together
 
@@ -27,6 +27,7 @@ Built for the WeMakeDevs **Night Shift** hackathon (17 to 23 Dec 2026) with **Ti
 | Fixes what the crew finds, inside the night, from evidence only | Tirion, run as an Omega `CommandSubagentRunner` | `src/bad-night/case-fixer.mjs` |
 | Locks every shell the Fixer and the checks use: writes outside the workspace refused by the kernel | Omega `LocalSandbox`, `confineShell: "required"` | `src/target.mjs` |
 | Runs the target app's server under the same shell lock | Omega `applySandboxShellConfinement` | `src/harness/server.mjs` |
+| Runs the salon night: one workflow step per tick, a checkpoint after each, resume after a crash | Omega `defineWorkflow`, `AgentWorkflowRunner`, `OmegaRuntime` | `src/bad-night/salon-workflow.mjs` |
 | Runs the step pipeline with a checkpoint after every step | Omega `defineWorkflow`, `AgentWorkflowRunner`, `OmegaRuntime` | `src/workflow.mjs`, `src/crew.mjs` |
 | Proves a fix: replays every fault kind on the original and the fixed copy (checks a to e) | the Judge (our code) | `src/bad-night/fix-replay.mjs`, `src/bad-night/fix-checks.mjs` |
 | Reads the quality gate before a prototype fix may pass | SonarQube API | `src/crew.mjs` (`sonarGate`) |
@@ -55,14 +56,14 @@ SonarQube Cloud analyses our code and tests (`src`, `bin`, `targets`, `test`); r
 - **Shell lock.** Every command, the Fixer included, runs in Omega's `LocalSandbox` with `confineShell: "required"` (macOS seatbelt). Writes outside the workspace are refused by the kernel. Tirion also gets its own data folders, and nothing else. Reads are not confined, apart from the credential stores Omega protects; that limit holds on macOS today.
 - **No in-place edits.** The target is fetched once at a pinned commit and never edited. Every step works on a fresh copy. Dependencies are installed once, with install scripts off, and linked read-only into each copy.
 - **Stop and limits.** A `STOP` file in this folder or in a run's folder stops the run before its next step (`node bin/night-shift.mjs stop`). Each run also has a time limit, fixed when it is created so a restart cannot extend it, and a spend limit (model runs and estimated USD) in `crew.config.json`.
-- **Safe to repeat.** In the step runner (`night-shift run`, built on Omega's workflow runtime), Omega saves a checkpoint after every step. A finished step's result is kept in `steps/<name>.json` and reused on a restart. A step that did not finish runs again from a clean working folder.
+- **Safe to repeat.** The salon night and the step runner (`night-shift run`) are Omega workflows: Omega saves a checkpoint after every step (every tick, for the salon night). A finished step's result is kept in `steps/<name>.json` and reused on a restart. A step that did not finish runs again from a clean working folder.
 - **Honest log.** `runs/<id>/log.jsonl` is append-only, with real timestamps. Each line carries a SHA-256 hash chained to the line before it, so `node bin/night-shift.mjs verify-log <id>` detects any edited, deleted or reordered line.
 
 ## Run
 
 ```sh
 npm install
-npm test                                   # 122 tests, no network; Tirion's path must exist but it is never run (CI uses a stand-in)
+npm test                                   # 126 tests, no network; Tirion's path must exist but it is never run (CI uses a stand-in)
 
 # Bad Night
 node bin/bad-night.mjs cases --dir=cases/pronto                # every resilience case, once
@@ -166,6 +167,8 @@ This section says who wrote what, and it is updated as the project grows. `docs/
 | 013 Hardening: per-case reseed, resume, signals and port cleanup, DB timeouts, keep-awake, multi-pass; fallback-aware rules; neutral fake replies | `docs/build-log/013-hardening.prompt.md` | Tirion |
 | 028 Judge compares findings by rule identity (rule id plus kind), not by quoted text | `docs/build-log/028-judge-stable-findings.prompt.md` | Tirion |
 | 029 Morning report: `bad-night morning <run-id>` writes a one-screen `MORNING-REPORT.md` from the run's own files (scores, outage losses, proof status copied exactly, log check). Run on gpt-6-luna: on 21 Dec the ChatGPT account refused gpt-6.2-astra (attempt 1 kept in the build log) | `docs/build-log/029-morning-report.prompt.md` | Tirion |
+| 030 Salon night as an Omega workflow: one step per tick, checkpoint after each, resume from the checkpoint. Attempt 1 declined as too large (kept); attempt 2 built it but left one test failing. Claude Code then fixed it by hand: Omega returns a failed run instead of throwing, so the step's own error (stop, limit, abort) is now kept and re-thrown, `salon.open` is logged once per process, and the CLI test links `node_modules` into its temp copy | `docs/build-log/030-salon-on-omega.prompt.md`, `030-salon-on-omega.attempt1-declined.*` | Tirion, Claude Code |
+| 030b Tests for the salon workflow: checkpoints per tick, resume without repeating ticks, original error kept, `untilSlot` | `docs/build-log/030b-salon-workflow-tests.prompt.md` | Tirion |
 | 027 Second isolated instance: the same night on the original and a patched app side by side, two ledgers, one combined report naming the patch and its proof status; resource use logged per tick | `docs/build-log/027-second-instance.prompt.md` | Tirion |
 | 026 SonarQube sort fix; salon night with 15 clients (2+ due in every outage, 5 in healthy hours); a labelled 45-minute rehearsal scenario | `docs/build-log/026-sonar-and-richer-scenario.prompt.md` | Tirion |
 | 025 Salon night: real 15-minute ticks, predefined outage schedule, owed/delivered ledger, resumable with missed ticks logged | `docs/build-log/025-salon-night.prompt.md` | Tirion |
