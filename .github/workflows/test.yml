@@ -15,4 +15,9 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Stand-in Tirion path (the tests check the tool exists but never run it)
+        run: |
+          mkdir -p ~/.local/bin
+          printf '#!/bin/sh\necho "Tirion is not available in CI" >&2\nexit 1\n' > ~/.local/bin/tirion
+          chmod +x ~/.local/bin/tirion
       - run: npm test

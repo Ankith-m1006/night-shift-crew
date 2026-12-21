@@ -62,7 +62,7 @@ SonarQube Cloud analyses our code and tests (`src`, `bin`, `targets`, `test`); r
 
 ```sh
 npm install
-npm test                                   # 122 tests, no network, no Tirion needed
+npm test                                   # 122 tests, no network; Tirion's path must exist but it is never run (CI uses a stand-in)
 
 # Bad Night
 node bin/bad-night.mjs cases --dir=cases/pronto                # every resilience case, once
