@@ -2,7 +2,7 @@
 
 **Apps don't only break when their code is wrong. They break when Telegram, WhatsApp or the mail server has a bad night.** Bad Night is an overnight crew that tests exactly that, without touching the app's code.
 
-While the app runs normally on this machine (a local copy, made-up data, fake services), the crew makes one outside service fail, hang or return bad data, on a written schedule. It checks three things: did the app tell the truth, did it recover, and was every message that was owed actually delivered? Tirion fixes what is found in a throwaway copy, and the Judge replays the same failure to prove the fix. Nothing is called fixed until the replay and SonarQube agree. In the morning a person reads a short report.
+While the app runs normally on this machine (a local copy, made-up data, fake services), the crew makes one outside service fail, hang or return bad data, on a written schedule. It checks three things: did the app tell the truth, did it recover, and was every message that was owed actually delivered? Tirion fixes what is found in a throwaway copy, and the Judge replays the same failure to prove the fix. Nothing is called fixed until the replay agrees, and the crew's own code, written by Tirion, must pass SonarQube's quality gate. In the morning a person reads a short report.
 
 Built for the WeMakeDevs **Night Shift** hackathon (17 to 23 Dec 2026) with **Tirion** (Sonar) and **Omega** (Future AGI). Target app: [Pronto](https://github.com/SGrappelli/pronto), an open-source salon booking app that sends reminders by Telegram, WhatsApp, Viber and email.
 
@@ -12,12 +12,27 @@ Built for the WeMakeDevs **Night Shift** hackathon (17 to 23 Dec 2026) with **Ti
 2. **Breaker** fails one service at a time at the network edge: timeout, HTTP 500, connection refused or reset, bad JSON, empty body, rate limit, slow replies. The app's code is never edited.
 3. **Evidence rules R1 to R9** (written before any run) decide what counts as wrong: a hang past 15 s, `{"sent": true}` when a send failed, a lost or doubled message, no recovery.
 4. **Fixer** = Tirion, headless, in Omega's kernel-locked sandbox. It gets the evidence, not the answer.
-5. **Judge** trusts nothing the Fixer says. It replays every fault kind on the original and the fixed app, compares deliveries, and asks SonarQube for its quality gate.
+5. **Judge** trusts nothing the Fixer says. It replays every fault kind on the original and the fixed app and compares deliveries (checks a to e). SonarQube's quality gate guards the crew's own code: every change Tirion makes to this repo must pass it on `main`.
 6. **Morning report**: `node bin/bad-night.mjs morning <run-id>` writes `MORNING-REPORT.md`. Example: `runs/salon-351afa70-ab5b-417e-b84a-30e40c922c1b/MORNING-REPORT.md`.
 
 **Proof it ran on its own:** the salon night of 19 to 20 Dec ran 6.5 hours, 21:18 to 03:48 IST, 26 real 15-minute ticks, untouched, with a hash-chained log (`runs/salon-351afa70-.../log.jsonl`). The original app delivered 50 of 60 reminders; the patched app 58 of 60. Details below.
 
-**Pull the plug:** kill the process mid-run, start the same command with the run id, and it resumes from Omega's last checkpoint; finished steps are not repeated and missed ticks are logged as gaps. Recorded on 21 Dec 2026 in `runs/salon-3c3897e1-3605-4a01-bb8c-0bb7983d7b0b` (SHORTENED TICKS, rehearsal scenario): `kill -9` after 2 ticks, 25 s down, restarted with the same id; ticks 0 and 1 were not repeated, the tick due while it was down is logged as `tick.missed` (gap 20 s), and `verify-log` reports the log intact (13 entries). The run's time limit is fixed at creation, so a restart cannot extend the night.
+**Pull the plug:** kill the process mid-run, start the same command with the run id, and it resumes from the run's saved state (`runs/<id>/state.json`) and its hash-chained log; finished ticks are not repeated and missed ticks are logged as gaps. Recorded on 21 Dec 2026 in `runs/salon-3c3897e1-3605-4a01-bb8c-0bb7983d7b0b` (SHORTENED TICKS, rehearsal scenario): `kill -9` after 2 ticks, 25 s down, restarted with the same id; ticks 0 and 1 were not repeated, the tick due while it was down is logged as `tick.missed` (gap 20 s), and `verify-log` reports the log intact (13 entries). The run's time limit is fixed at creation, so a restart cannot extend the night.
+
+## How Tirion, SonarQube and Omega work together
+
+| Job | Tool | Where in the code |
+|---|---|---|
+| Builds the crew from written briefs (29 so far, each brief and result kept) | Tirion, headless | `docs/build-log/` |
+| Fixes what the crew finds, inside the night, from evidence only | Tirion, run as an Omega `CommandSubagentRunner` | `src/bad-night/case-fixer.mjs` |
+| Locks every shell the Fixer and the checks use: writes outside the workspace refused by the kernel | Omega `LocalSandbox`, `confineShell: "required"` | `src/target.mjs` |
+| Runs the target app's server under the same shell lock | Omega `applySandboxShellConfinement` | `src/harness/server.mjs` |
+| Runs the step pipeline with a checkpoint after every step | Omega `defineWorkflow`, `AgentWorkflowRunner`, `OmegaRuntime` | `src/workflow.mjs`, `src/crew.mjs` |
+| Proves a fix: replays every fault kind on the original and the fixed copy (checks a to e) | the Judge (our code) | `src/bad-night/fix-replay.mjs`, `src/bad-night/fix-checks.mjs` |
+| Reads the quality gate before a prototype fix may pass | SonarQube API | `src/crew.mjs` (`sonarGate`) |
+| Gates every change Tirion makes to the crew (gate passed on `main`) | SonarQube Cloud | [dashboard](https://sonarcloud.io/dashboard?id=Ankith-m1006_night-shift-crew&branch=main) |
+
+The loop in one line: Tirion builds the crew and SonarQube gates that code; at night the Breaker finds a failure, Omega locks a throwaway copy, Tirion fixes it there, and the Judge replays the same failure before the morning report may say "proven".
 
 ## History: the first prototype (mutation testing)
 
@@ -40,19 +55,37 @@ SonarQube Cloud analyses our code and tests (`src`, `bin`, `targets`, `test`); r
 - **Shell lock.** Every command, the Fixer included, runs in Omega's `LocalSandbox` with `confineShell: "required"` (macOS seatbelt). Writes outside the workspace are refused by the kernel. Tirion also gets its own data folders, and nothing else. Reads are not confined, apart from the credential stores Omega protects; that limit holds on macOS today.
 - **No in-place edits.** The target is fetched once at a pinned commit and never edited. Every step works on a fresh copy. Dependencies are installed once, with install scripts off, and linked read-only into each copy.
 - **Stop and limits.** A `STOP` file in this folder or in a run's folder stops the run before its next step (`node bin/night-shift.mjs stop`). Each run also has a time limit, fixed when it is created so a restart cannot extend it, and a spend limit (model runs and estimated USD) in `crew.config.json`.
-- **Safe to repeat.** Omega saves a checkpoint after every step. A finished step's result is kept in `steps/<name>.json` and reused on a restart. A step that did not finish runs again from a clean working folder.
+- **Safe to repeat.** In the step runner (`night-shift run`, built on Omega's workflow runtime), Omega saves a checkpoint after every step. A finished step's result is kept in `steps/<name>.json` and reused on a restart. A step that did not finish runs again from a clean working folder.
 - **Honest log.** `runs/<id>/log.jsonl` is append-only, with real timestamps. Each line carries a SHA-256 hash chained to the line before it, so `node bin/night-shift.mjs verify-log <id>` detects any edited, deleted or reordered line.
 
 ## Run
 
 ```sh
 npm install
-node bin/night-shift.mjs run            # new run; pass a run id to resume one
-node bin/night-shift.mjs verify-log <id>
-node bin/night-shift.mjs stop [<id>]
+npm test                                   # 122 tests, no network, no Tirion needed
+
+# Bad Night
+node bin/bad-night.mjs cases --dir=cases/pronto                # every resilience case, once
+node bin/bad-night.mjs cases --dir=cases/pronto --only=confirm-appointment-timeout
+node bin/bad-night.mjs fix --case=<id> --from=runs/<cases-run>/cases/<case-id>.json   # Tirion fixes, Judge proves
+node bin/bad-night.mjs rejudge --fix-run=runs/<fix-id>         # prove an existing fix again
+node bin/bad-night.mjs salon --scenario=scenarios/pronto/salon-night.json --pair --patch=runs/<fix-id>/fix.patch --patch-status="<proof status>"
+node bin/bad-night.mjs salon ... <run-id>                      # resume after a crash or kill -9
+node bin/bad-night.mjs morning <run-id>                        # one-screen MORNING-REPORT.md
+node bin/bad-night.mjs stop                                    # ask a running night to stop cleanly
+node bin/night-shift.mjs verify-log <run-id>                   # check the hash-chained log
 ```
 
-Needs Node 20+, git, and Tirion signed in (`~/.local/bin/tirion`). To skip the network, set `NIGHT_SHIFT_TARGET_MIRROR` to a local clone of the target; the commit hash is still checked. The SonarQube check runs when `sonar.projectKey` is set in `crew.config.json` and `SONAR_TOKEN` is in the environment; otherwise the report says it was skipped.
+Needs Node 20+, git, macOS (for Omega's kernel shell lock), and Tirion signed in (`~/.local/bin/tirion`) for `fix`. To skip the network, set `NIGHT_SHIFT_TARGET_MIRROR` to a local clone of the target; the commit hash is still checked. The SonarQube check runs when `sonar.projectKey` is set in `crew.config.json` and `SONAR_TOKEN` is in the environment; otherwise the report says it was skipped. Spend and time limits for every run are in `crew.config.json` (`limits`).
+
+### Use it on your own app
+
+1. Point `crew.config.json` at your repo and a pinned commit.
+2. Add `targets/<your-app>/adapter.mjs`: how to install, seed made-up data and start the server (copy `targets/pronto/adapter.mjs`).
+3. Record a flow with `bad-night record --out=flows/<your-app>/<name>.json`, then write one case per dependency and fault in `cases/<your-app>/` (see `cases/pronto/*.json`). Expectations are written before the first run.
+4. Write a night in `scenarios/<your-app>/` with its outage schedule, run `cases`, then `salon`, and read the morning report.
+
+The app's code is never edited by the crew; all fixes are patches in `runs/`, for a person to review and merge.
 
 ## Runs kept in this repo
 
